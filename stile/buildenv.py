@@ -45,4 +45,5 @@ def cmd_build_env(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     return result
 
 
-cli.register("build-env", _args, cmd_build_env, read_only=True)
+cli.register("build-env", _args, cmd_build_env, read_only=True,
+             help="Print the build environment variables and wrapper for this placement.")

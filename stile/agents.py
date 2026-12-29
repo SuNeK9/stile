@@ -1312,4 +1312,5 @@ def _configure(sub: argparse.ArgumentParser) -> None:
                      help="append a digest to <state>/agents/digest.md and, when [agents] notify is set, send each lead's pane one message about its new items")
 
 
-cli.register("agents", _configure, cmd_agents, read_only=True)
+cli.register("agents", _configure, cmd_agents, read_only=True,
+             help="Survey Claude Code sessions, subagents and leftover processes (WSL only).")

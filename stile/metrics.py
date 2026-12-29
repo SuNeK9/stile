@@ -529,8 +529,10 @@ def _query_args(sub: argparse.ArgumentParser) -> None:
     sub.add_argument("--time", help="evaluate at this time (RFC 3339 or unix seconds); default now")
 
 
-cli.register("metrics query", _query_args, cmd_query, read_only=True)
-cli.register("metrics status", lambda sub: None, cmd_status, read_only=True)
+cli.register("metrics query", _query_args, cmd_query, read_only=True,
+             help="Run an instant PromQL/MetricsQL query against the local metrics store.")
+cli.register("metrics status", lambda sub: None, cmd_status, read_only=True,
+             help="Show target health, sample freshness and store size for local metrics.")
 
 
 # ---------------------------------------------------------------- own-thread agent I/O counters

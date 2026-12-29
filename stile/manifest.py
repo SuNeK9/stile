@@ -268,8 +268,10 @@ def attach_cached(m: Machine, p: Placement, state: str) -> Machine:
 # ---- stile manifest [show|refresh] [<repo>] ----
 
 def _args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("action", choices=("show", "refresh"))
-    sub.add_argument("repo", nargs="?")
+    sub.add_argument("action", choices=("show", "refresh"),
+                     help="show cached manifest or refresh from origin/main")
+    sub.add_argument("repo", nargs="?",
+                     help="configured repo name (default: all repos on this placement)")
 
 
 def cmd_manifest(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
@@ -286,4 +288,5 @@ def cmd_manifest(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     return {"repos": rows, "text": "\n".join(lines) + "\n"}
 
 
-cli.register("manifest", _args, cmd_manifest)
+cli.register("manifest", _args, cmd_manifest,
+             help="Show or refresh a repo's .stile/manifest.toml from origin/main.")

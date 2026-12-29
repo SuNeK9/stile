@@ -230,11 +230,12 @@ def sync_main(m: Machine, p: Placement, repo: RepoFacts) -> str:
 
 
 def _configure_args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("repo")
+    sub.add_argument("repo", help="configured repo name")
 
 
 def _cmd_clone_configure(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     return {"repo": args.repo, "applied": configure(m, p, m.repo(args.repo))}
 
 
-cli.register("clone-configure", _configure_args, _cmd_clone_configure)
+cli.register("clone-configure", _configure_args, _cmd_clone_configure,
+             help="Apply bridge remote and git safety settings to a repo clone.")

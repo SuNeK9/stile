@@ -792,4 +792,5 @@ def cmd_report(m: Machine, p: Placement, args: argparse.Namespace, get=None) -> 
     return out
 
 
-cli.register("cpu report", _args, cmd_report, read_only=True)
+cli.register("cpu report", _args, cmd_report, read_only=True,
+             help="Summarize CPU usage and waste from the local metrics store.")

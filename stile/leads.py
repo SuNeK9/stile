@@ -420,7 +420,8 @@ def cmd_list(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
 
 
 def _claim_args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("target", nargs="?", metavar="<repo>[#issue]")
+    sub.add_argument("target", nargs="?", metavar="<repo>[#issue]",
+                     help="repo or repo#issue (omit with --path or --default)")
     sub.add_argument("--path", metavar="PREFIX", help="work under this folder that `stile agents` reports")
     sub.add_argument("--default", action="store_true", help="what no other registration covers")
     sub.add_argument("--take-over", action="store_true", help="also when another live tab leads it")
@@ -431,6 +432,9 @@ def _register_args(sub: argparse.ArgumentParser) -> None:
     sub.add_argument("--tab", metavar="ID_OR_NAME", help="register this tab, not the calling one")
 
 
-cli.register("lead register", _register_args, cmd_register)
-cli.register("lead unregister", _claim_args, cmd_unregister)
-cli.register("lead list", lambda sub: None, cmd_list)
+cli.register("lead register", _register_args, cmd_register,
+             help="Register a tab as lead for a repo, issue, path prefix or default.")
+cli.register("lead unregister", _claim_args, cmd_unregister,
+             help="Remove a tab's lead registration.")
+cli.register("lead list", lambda sub: None, cmd_list,
+             help="List registered leads, their tabs and current panes.")

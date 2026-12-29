@@ -405,13 +405,15 @@ def remove_worktree(m: Machine, p: Placement, path: str, *, force: bool, delete_
 # ---- CLI ----
 
 def _new_args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("repo")
-    sub.add_argument("branch", nargs="?")
-    sub.add_argument("--branch", dest="branch_opt", default=None)
-    sub.add_argument("--start")
-    sub.add_argument("--path")
-    sub.add_argument("--detach", metavar="SHA")
-    sub.add_argument("--mode", choices=("new", "existing", "detached"))
+    sub.add_argument("repo", help="configured repo name")
+    sub.add_argument("branch", nargs="?", help="branch name (new or existing)")
+    sub.add_argument("--branch", dest="branch_opt", default=None,
+                     help="branch name (alternative to positional branch)")
+    sub.add_argument("--start", help="starting ref for a new branch")
+    sub.add_argument("--path", help="destination path for the new worktree")
+    sub.add_argument("--detach", metavar="SHA", help="check out this commit detached instead of a branch")
+    sub.add_argument("--mode", choices=("new", "existing", "detached"),
+                     help="require creating a new branch, reusing an existing one, or detaching")
     sub.add_argument("--reset-to-main", action="store_true", dest="reset_to_main",
                      help="fast-forward an existing leftover branch (no commits that are not on main) to main; "
                           "refused when the branch has commits not on main")
@@ -447,8 +449,8 @@ def cmd_worktree_new(m: Machine, p: Placement, args: argparse.Namespace) -> dict
 
 
 def _list_args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("repo", nargs="?")
-    sub.add_argument("--dirty", action="store_true")
+    sub.add_argument("repo", nargs="?", help="configured repo name (default: all repos on this placement)")
+    sub.add_argument("--dirty", action="store_true", help="include uncommitted-change status for each worktree")
 
 
 def cmd_worktree_list(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
@@ -462,8 +464,9 @@ def cmd_worktree_list(m: Machine, p: Placement, args: argparse.Namespace) -> dic
 
 
 def _remove_args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("path")
-    sub.add_argument("--force", action="store_true")
+    sub.add_argument("path", help="path of the worktree to remove")
+    sub.add_argument("--force", action="store_true",
+                     help="override overridable uncommitted-file blockers seen during check")
     sub.add_argument("--rescue", action="store_true",
                      help="a detached worktree holding commits on no branch, tag or remote: save them under "
                           "refs/stile/rescue/<name>-<sha12> before removing it; the work files too, in a commit "
@@ -507,7 +510,7 @@ def cmd_worktree_remove(m: Machine, p: Placement, args: argparse.Namespace) -> d
 
 
 def _state_args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("paths", nargs="*", metavar="path")
+    sub.add_argument("paths", nargs="*", metavar="path", help="worktree paths to inspect (or use --repo / --all)")
     sub.add_argument("--repo", help="every worktree of this repo")
     sub.add_argument("--all", action="store_true", help="every worktree of every repo with a clone on this placement")
     sub.add_argument("--base", help="the ref to measure landing against (default: the repo's default branch); "
@@ -584,7 +587,11 @@ def cmd_worktree_state(m: Machine, p: Placement, args: argparse.Namespace) -> di
     return payload
 
 
-cli.register("worktree state", _state_args, cmd_worktree_state, read_only=True)
-cli.register("worktree new", _new_args, cmd_worktree_new)
-cli.register("worktree list", _list_args, cmd_worktree_list, read_only=True)
-cli.register("worktree remove", _remove_args, cmd_worktree_remove)
+cli.register("worktree state", _state_args, cmd_worktree_state, read_only=True,
+             help="Inspect worktree safety, landing and removal verdict facts.")
+cli.register("worktree new", _new_args, cmd_worktree_new,
+             help="Create a worktree from the clone root without copying foreign config.")
+cli.register("worktree list", _list_args, cmd_worktree_list, read_only=True,
+             help="List registered worktrees for one or all repos on this placement.")
+cli.register("worktree remove", _remove_args, cmd_worktree_remove,
+             help="Safely remove a worktree, refusing if work would be lost.")

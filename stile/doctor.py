@@ -1130,4 +1130,5 @@ def _configure(sub: argparse.ArgumentParser) -> None:
     sub.add_argument("--local", action="store_true", help=argparse.SUPPRESS)  # do not ask the other placement
 
 
-cli.register("doctor", _configure, cmd_doctor, read_only=True)
+cli.register("doctor", _configure, cmd_doctor, read_only=True,
+             help="Check both placements and repos for drift, faults and missing tools.")

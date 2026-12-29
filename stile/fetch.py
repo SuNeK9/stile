@@ -115,7 +115,7 @@ def fetch_other(m: Machine, p: Placement, repo: RepoFacts, refs: list[str], main
 
 
 def _args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("repo")
+    sub.add_argument("repo", help="configured repo name")
     sub.add_argument("--ref", action="append", default=[], help="full ref or pattern with one trailing /*")
     sub.add_argument("--dest", action="append", default=None, help="destination, a pattern exactly when --ref is")
     sub.add_argument("--main", action="store_true", help="also fast-forward local main when the other is the merge placement")
@@ -131,4 +131,5 @@ def cmd_fetch_other(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     return payload
 
 
-cli.register("fetch-other", _args, cmd_fetch_other)
+cli.register("fetch-other", _args, cmd_fetch_other,
+             help="Fetch refs from the other placement's read-only git bridge.")

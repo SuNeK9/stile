@@ -156,4 +156,5 @@ def _cmd_classed(m: Machine, p: Placement, args: argparse.Namespace, cmd: list[s
     return {"exit_code": code, **info, "_exit": code} if args.json else {"_exit": code}
 
 
-cli.register("run", _configure, cmd_run)
+cli.register("run", _configure, cmd_run,
+             help="Run a command in a priority class or on the other placement.")

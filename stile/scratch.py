@@ -466,4 +466,5 @@ def cmd_scratch(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     return {"placement": p, "report_only": facts.report_only, "folders": rows, "text": "\n".join(text)}
 
 
-cli.register("scratch", _args, cmd_scratch)
+cli.register("scratch", _args, cmd_scratch,
+             help="List ended Claude session scratch folders due for deletion or kept (WSL only).")

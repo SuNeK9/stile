@@ -26,17 +26,40 @@ Handler = Callable[[Machine, Placement, argparse.Namespace], dict]
 COMMANDS: dict[str, Handler] = {}
 _CONFIGURE: dict[str, Callable[[argparse.ArgumentParser], None]] = {}
 _READ_ONLY: set[str] = set()
+_HELP: dict[str, str] = {}
+_DESCRIPTION: dict[str, str] = {}
+
+GROUP_HELP: dict[str, str] = {
+    "claude": "Manage Claude Code updates on this placement.",
+    "cpu": "Report where CPU time went from the local metrics store.",
+    "guard": "Inspect and manage guardrail rules and events.",
+    "lead": "Register which tab leads a repo, issue, path prefix or default.",
+    "metrics": "Check and query the local metrics store.",
+    "notice": "Set or clear the temporary notice in the machine profile.",
+    "queue": "Queue GitHub issues for headless agent implementation, review and merge.",
+    "twin": "Create and remove paired twin worktrees across placements.",
+    "worktree": "Create, inspect, trim, sweep and safely remove git worktrees.",
+}
 
 _KIND_EXIT = {c.kind: c.exit_code for c in (StileError, Refused, Usage, MachineError, GitError, Unreachable, NotGone)}
 _OTHER_TIMEOUT_S = 60
 
 
 def register(name: str, configure: Callable[[argparse.ArgumentParser], None], handler: Handler,
-             *, read_only: bool = False) -> None:
+             *, read_only: bool = False, help: str | None = None, description: str | None = None) -> None:
     """Add a command. `name` may hold a group and subcommand ("worktree new"). A read-only command gets a
-    --placement option and, when it names the other placement, is relayed there (spec 4.4.2)."""
+    --placement option and, when it names the other placement, is relayed there (spec 4.4.2).
+    Pass `help=` to list a public command in --help; omit it for internal entry points."""
     COMMANDS[name] = handler
     _CONFIGURE[name] = configure
+    if help is not None:
+        _HELP[name] = help
+    else:
+        _HELP.pop(name, None)
+    if description is not None:
+        _DESCRIPTION[name] = description
+    else:
+        _DESCRIPTION.pop(name, None)
     if read_only:
         _READ_ONLY.add(name)
     else:
@@ -53,14 +76,23 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"stile {__version__}")
     top = parser.add_subparsers(dest="command", metavar="<command>")
     groups: dict[tuple[str, ...], argparse._SubParsersAction] = {(): top}
-    for name, configure in _CONFIGURE.items():
+    for name in sorted(_CONFIGURE):
+        configure = _CONFIGURE[name]
         parts = tuple(name.split())
         for depth in range(1, len(parts)):
-            if parts[:depth] not in groups:
-                group = groups[parts[:depth - 1]].add_parser(parts[depth - 1])
-                groups[parts[:depth]] = group.add_subparsers(dest=f"command{depth}", metavar="<subcommand>",
-                                                             required=True)
-        leaf = groups[parts[:-1]].add_parser(parts[-1])
+            key = parts[:depth]
+            if key not in groups:
+                group_name = " ".join(key)
+                group_help = GROUP_HELP.get(group_name)
+                gkw = {"help": group_help, "description": group_help} if group_help is not None else {}
+                group = groups[parts[:depth - 1]].add_parser(parts[depth - 1], **gkw)
+                groups[key] = group.add_subparsers(dest=f"command{depth}", metavar="<subcommand>", required=True)
+        leaf_help = _HELP.get(name)
+        leaf_desc = _DESCRIPTION.get(name, leaf_help)
+        lkw = {"help": leaf_help} if leaf_help is not None else {}
+        if leaf_desc is not None:
+            lkw["description"] = leaf_desc
+        leaf = groups[parts[:-1]].add_parser(parts[-1], **lkw)
         leaf.set_defaults(_cmd=name)
         leaf.add_argument("--json", action="store_true", help="print one JSON object")
         configure(leaf)

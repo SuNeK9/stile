@@ -85,7 +85,7 @@ def _common(sub: argparse.ArgumentParser) -> None:
 
 
 def _set_args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("--text", required=True)
+    sub.add_argument("--text", required=True, help="notice text to display")
     sub.add_argument("--for", dest="duration", metavar="DURATION", help="for example 90m, 2h or 1d")
     sub.add_argument("--until", type=float, help=argparse.SUPPRESS)
     _common(sub)
@@ -118,5 +118,7 @@ def cmd_notice_clear(m: Machine, p: Placement, args: argparse.Namespace) -> dict
     return {}
 
 
-cli.register("notice set", _set_args, cmd_notice_set)
-cli.register("notice clear", _common, cmd_notice_clear)
+cli.register("notice set", _set_args, cmd_notice_set,
+             help="Set a temporary notice shown in the machine profile.")
+cli.register("notice clear", _common, cmd_notice_clear,
+             help="Clear any active notice from the machine profile.")

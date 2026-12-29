@@ -334,4 +334,5 @@ def cmd_sweep(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     return payload
 
 
-cli.register("worktree sweep", _args, cmd_sweep)
+cli.register("worktree sweep", _args, cmd_sweep,
+             help="Remove finished, idle worktrees and their landed branches (dry run by default, WSL only).")

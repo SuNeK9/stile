@@ -239,4 +239,5 @@ def cmd_removals(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     return payload
 
 
-cli.register("worktree removals", _since_args, cmd_removals, read_only=True)
+cli.register("worktree removals", _since_args, cmd_removals, read_only=True,
+             help="List recent entries from the worktree removal audit log.")

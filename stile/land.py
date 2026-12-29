@@ -88,9 +88,10 @@ def land(m: Machine, p: Placement, repo: RepoFacts, branch: str, *, dry_run: boo
 
 
 def _args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("repo")
-    sub.add_argument("branch")
-    sub.add_argument("--dry-run", action="store_true", dest="dry_run")
+    sub.add_argument("repo", help="configured repo name")
+    sub.add_argument("branch", help="branch or ref to fast-forward main to")
+    sub.add_argument("--dry-run", action="store_true", dest="dry_run",
+                     help="check and print the move without updating main")
 
 
 def cmd_land(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
@@ -106,4 +107,5 @@ def cmd_land(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     return out
 
 
-cli.register("land", _args, cmd_land)
+cli.register("land", _args, cmd_land,
+             help="Fast-forward the merge placement's main branch to a reviewed branch.")

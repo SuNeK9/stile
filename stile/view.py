@@ -266,4 +266,5 @@ def _configure(sub: argparse.ArgumentParser) -> None:
                      help="read this Claude config root instead of the machine file's [agents] config_dirs (repeat for more)")
 
 
-cli.register("view", _configure, cmd_view)
+cli.register("view", _configure, cmd_view,
+             help="Open a full-screen terminal view of leads, agents, diffs and transcripts (WSL only).")

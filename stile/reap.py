@@ -475,7 +475,7 @@ def reap_dead_owner(procs: list[Proc], dry: bool, *, signal_name: str = "TERM", 
 
 
 def _configure(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("pids", nargs="+", type=int, metavar="pid")
+    sub.add_argument("pids", nargs="+", type=int, metavar="pid", help="process IDs to signal")
     sub.add_argument("--signal", default="TERM", choices=sorted(_SIGNALS), type=str.upper,
                      help="TERM (default; a stopped process is continued first, and SIGKILL follows after --grace) "
                      "or KILL")
@@ -524,4 +524,5 @@ def cmd_reap(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     return payload
 
 
-cli.register("reap", _configure, cmd_reap)
+cli.register("reap", _configure, cmd_reap,
+             help="Signal processes you can prove you own (WSL only).")

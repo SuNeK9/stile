@@ -329,4 +329,5 @@ def _args(sub: argparse.ArgumentParser) -> None:
     pass
 
 
-cli.register("claude update", _args, cmd_update)
+cli.register("claude update", _args, cmd_update,
+             help="Update Claude Code once and prune unused versions (WSL only).")

@@ -23,6 +23,8 @@ class CliTest(unittest.TestCase):
         for name in self.registered:
             cli.COMMANDS.pop(name, None)
             cli._CONFIGURE.pop(name, None)
+            cli._HELP.pop(name, None)
+            cli._DESCRIPTION.pop(name, None)
             cli._READ_ONLY.discard(name)
 
     def register(self, name, handler, configure=None, **kw):
@@ -191,6 +193,74 @@ class RunOtherTest(unittest.TestCase):
         fake = mock.Mock(returncode=1, stdout='{"ok": false, "error": {"kind": "refused", "message": "m"}}', stderr="")
         with mock.patch("subprocess.run", return_value=fake):
             self.assertFalse(cli.run_other(["x"])["ok"])
+
+
+class HelpTest(unittest.TestCase):
+    HIDDEN = {"bridge-serve", "guard shim", "hook session-start", "hook pre-tool-use"}
+
+    def test_top_level_help_lists_public_and_hides_internal(self):
+        text = cli.build_parser().format_help()
+        self.assertNotIn("bridge-serve", text)
+        self.assertNotIn("hook", text.splitlines())
+        for line in text.splitlines():
+            self.assertFalse(line.strip().startswith("hook "), f"hidden group listed: {line!r}")
+        for name in cli.COMMANDS:
+            if name in self.HIDDEN:
+                continue
+            top = name.split()[0]
+            self.assertRegex(text, rf"(?m)^\s+{top}\s+\S")
+
+    def test_group_help_lists_subcommands_and_hides_shim(self):
+        parser = cli.build_parser()
+        sub_action = next(a for a in parser._actions if hasattr(a, "choices") and isinstance(a.choices, dict))
+        for group, desc in cli.GROUP_HELP.items():
+            gtext = sub_action.choices[group].format_help()
+            self.assertIn(desc, gtext)
+            for name in cli.COMMANDS:
+                parts = name.split()
+                if parts[0] != group:
+                    continue
+                if name in self.HIDDEN:
+                    self.assertNotRegex(gtext, rf"(?m)^\s+{parts[1]}\s+")
+                else:
+                    self.assertRegex(gtext, rf"(?m)^\s+{parts[1]}\s+\S")
+
+    def test_visible_leaves_have_description_and_arg_help(self):
+        import argparse
+        parser = cli.build_parser()
+
+        def walk(p, prefix=""):
+            for a in p._actions:
+                if isinstance(a, argparse._SubParsersAction):
+                    for name, sp in a.choices.items():
+                        walk(sp, f"{prefix} {name}".strip())
+            if prefix in cli.COMMANDS and prefix not in self.HIDDEN:
+                self.assertTrue(p.description, f"{prefix} missing description")
+                for a in p._actions:
+                    if a.dest == "help":
+                        continue
+                    self.assertIsNotNone(a.help, f"{prefix}: arg {a.dest!r} missing help")
+
+        walk(parser)
+
+    def test_register_help_and_description_fallback(self):
+        name = "t-doc-test"
+        cli.register(name, lambda sub: None, lambda m, p, a: {}, help="Short summary.")
+        try:
+            self.assertIn("Short summary.", cli.build_parser().format_help())
+            top = next(a for a in cli.build_parser()._actions if hasattr(a, "choices") and isinstance(a.choices, dict))
+            self.assertEqual(top.choices[name].description, "Short summary.")
+            cli.register(name, lambda sub: None, lambda m, p, a: {}, help="Short.", description="Longer.")
+            top = next(a for a in cli.build_parser()._actions if hasattr(a, "choices") and isinstance(a.choices, dict))
+            self.assertEqual(top.choices[name].description, "Longer.")
+            cli.register(name, lambda sub: None, lambda m, p, a: {})
+            self.assertNotIn(name, cli.build_parser().format_help())
+        finally:
+            cli.COMMANDS.pop(name, None)
+            cli._CONFIGURE.pop(name, None)
+            cli._HELP.pop(name, None)
+            cli._DESCRIPTION.pop(name, None)
+            cli._READ_ONLY.discard(name)
 
 
 if __name__ == "__main__":

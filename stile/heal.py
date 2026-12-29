@@ -862,7 +862,8 @@ def digest(p: Placement, now: float, window_s: float = DIGEST_S) -> dict:
 
 
 def _args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("--dry-run", action="store_true", dest="dry_run")
+    sub.add_argument("--dry-run", action="store_true", dest="dry_run",
+                     help="report what would be repaired without changing anything")
     sub.add_argument("--repo", action="append", default=[], help="only these repos")
     sub.add_argument("--digest", action="store_true", help="report the last day's repairs and problems; repair nothing")
 
@@ -892,4 +893,5 @@ def cmd_heal(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     return {"placement": p, "dry_run": args.dry_run, "actions": acts, "text": "\n".join(text)}
 
 
-cli.register("heal", _args, cmd_heal)
+cli.register("heal", _args, cmd_heal,
+             help="Apply lossless repairs for machine drift, stale locks and down bridges.")

@@ -504,4 +504,5 @@ def worktrees_path(p: Placement, path: str) -> str:
     return worktrees.resolve_user_path(p, path)
 
 
-cli.register("worktree trim", _args, cmd_trim)
+cli.register("worktree trim", _args, cmd_trim,
+             help="Delete declared regenerable caches from idle worktrees (dry run by default).")

@@ -340,28 +340,34 @@ def _this_only(sub: argparse.ArgumentParser) -> None:
 def _events_args(sub: argparse.ArgumentParser) -> None:
     _this_only(sub)
     sub.add_argument("--since", type=_timestamp, help="epoch seconds or an ISO time")
-    sub.add_argument("--rule")
-    sub.add_argument("--limit", type=int, default=200)
+    sub.add_argument("--rule", help="only events for this rule id")
+    sub.add_argument("--limit", type=int, default=200, help="maximum number of events to print (default 200)")
 
 
 def _fix_args(sub: argparse.ArgumentParser) -> None:
     _this_only(sub)
-    sub.add_argument("rule")
-    sub.add_argument("--note", required=True)
+    sub.add_argument("rule", help="rule id being fixed")
+    sub.add_argument("--note", required=True, help="reason for entering warn mode")
 
 
 def _check_args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("--enforcer", choices=("shim", "claude", "codex"))
+    sub.add_argument("--enforcer", choices=("shim", "claude", "codex"),
+                     help="enforcer whose rules to simulate (default: claude for --command, else shim)")
     sub.add_argument("--command", help="a command line, as the Claude hook sees it")
     sub.add_argument("--powershell", action="store_true", help="tokenise --command as PowerShell")
     sub.add_argument("argv", nargs="*", help="the argv to evaluate (after --)")
 
 
-cli.register("guard status", _this_only, cmd_guard_status)
-cli.register("guard events", _events_args, cmd_guard_events)
-cli.register("guard block", _this_only, cmd_guard_block)
-cli.register("guard fix", _fix_args, cmd_guard_fix)
-cli.register("guard check", _check_args, cmd_guard_check, read_only=True)
+cli.register("guard status", _this_only, cmd_guard_status,
+             help="Show whether guardrail rules are blocking or warning.")
+cli.register("guard events", _events_args, cmd_guard_events,
+             help="List recent guardrail events.")
+cli.register("guard block", _this_only, cmd_guard_block,
+             help="Switch guardrail rules back to blocking mode.")
+cli.register("guard fix", _fix_args, cmd_guard_fix,
+             help="Temporarily switch guardrail rules to warn mode while fixing a rule.")
+cli.register("guard check", _check_args, cmd_guard_check, read_only=True,
+             help="Evaluate a command or argv against guardrail rules without running it.")
 def _shim_args(sub: argparse.ArgumentParser) -> None:
     sub.add_argument("--real", help="the real git to run")
     sub.add_argument("args", nargs="*", help="git's arguments (after --)")

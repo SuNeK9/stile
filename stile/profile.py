@@ -423,4 +423,5 @@ def cmd_profile(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     return {"text": text, "lines": len(text.splitlines()), "digest": "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()}
 
 
-cli.register("profile", _args, cmd_profile, read_only=True)
+cli.register("profile", _args, cmd_profile, read_only=True,
+             help="Render the machine profile for this placement.")

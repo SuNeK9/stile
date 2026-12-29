@@ -565,34 +565,51 @@ def _set_pause(m: Machine, p: Placement, on: bool) -> dict:
 
 
 def _add_args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("repo")
-    sub.add_argument("issues", nargs="+", metavar="<issue>|then")
+    sub.add_argument("repo", help="configured repo name (must be enabled in [queue] repos)")
+    sub.add_argument("issues", nargs="+", metavar="<issue>|then",
+                     help="issue numbers, optionally separated by 'then' for ordering")
     sub.add_argument("--one-pr", action="store_true", help="one implementer and one pull request for all of them")
     sub.add_argument("--ask-before-merge", action="store_true", help="each merge waits for `stile queue approve`")
 
 
 def _issue_arg(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("issue", metavar="[<repo>#]<issue>")
+    sub.add_argument("issue", metavar="[<repo>#]<issue>", help="queued issue as [<repo>#]<issue>")
 
 
-cli.register("queue add", _add_args, cmd_add)
-cli.register("queue status", lambda sub: sub.add_argument("target", nargs="?", metavar="<repo>|<issue>"), cmd_status)
+cli.register("queue add", _add_args, cmd_add,
+             help="Add GitHub issues to the repo queue (use 'then' between waves).")
+cli.register("queue status", lambda sub: sub.add_argument("target", nargs="?", metavar="<repo>|<issue>",
+                                                          help="optional repo name or [<repo>#]<issue>"), cmd_status,
+             help="Show queue status for all repos, one repo or one issue.")
+
+
 def _show_args(sub: argparse.ArgumentParser) -> None:
     _issue_arg(sub)
-    sub.add_argument("part", nargs="?", choices=("diff", "summary", "watch"))
+    sub.add_argument("part", nargs="?", choices=("diff", "summary", "watch"),
+                     help="optional view: diff, summary or watch")
 
 
-cli.register("queue show", _show_args, cmd_show)
+cli.register("queue show", _show_args, cmd_show,
+             help="Show details, diff, summary or live watch output for a queued issue.")
+
+
 def _approve_args(sub: argparse.ArgumentParser) -> None:
     _issue_arg(sub)
     sub.add_argument("--sha", required=True, help="the commit you looked at, as `queue show` prints it (7 or more)")
 
 
-cli.register("queue approve", _approve_args, cmd_approve)
-cli.register("queue retry", _issue_arg, cmd_retry)
-cli.register("queue stop", _issue_arg, cmd_stop)
-cli.register("queue remove", _issue_arg, cmd_remove)
+cli.register("queue approve", _approve_args, cmd_approve,
+             help="Approve a reviewed commit for merge when approval is required.")
+cli.register("queue retry", _issue_arg, cmd_retry,
+             help="Retry a failed or stopped queued issue.")
+cli.register("queue stop", _issue_arg, cmd_stop,
+             help="Stop the active run for a queued issue.")
+cli.register("queue remove", _issue_arg, cmd_remove,
+             help="Remove an issue from the queue.")
 cli.register("queue step", lambda sub: sub.add_argument("--dry-run", action="store_true",
-                                                       help="print what the dispatcher would do, and do nothing"), cmd_step)
-cli.register("queue pause", lambda sub: None, cmd_pause)
-cli.register("queue resume", lambda sub: None, cmd_resume)
+                                                       help="print what the dispatcher would do, and do nothing"), cmd_step,
+             help="Run one pass of the queue dispatcher.")
+cli.register("queue pause", lambda sub: None, cmd_pause,
+             help="Pause queue dispatch (running agents finish; nothing new starts or merges).")
+cli.register("queue resume", lambda sub: None, cmd_resume,
+             help="Resume queue dispatch.")

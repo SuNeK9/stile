@@ -1338,5 +1338,6 @@ def _cmd_bridge_serve(m: Machine, p: Placement, args: argparse.Namespace) -> dic
     return {}
 
 
-cli.register("install", _configure, _cmd_install)
+cli.register("install", _configure, _cmd_install,
+             help="Install launchers, hooks, shims, skills and units for a placement.")
 cli.register("bridge-serve", lambda sub: None, _cmd_bridge_serve)

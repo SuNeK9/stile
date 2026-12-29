@@ -176,13 +176,13 @@ def remove_twin(m: Machine, p: Placement, repo: str, sha: str, *, run_other: Cal
 
 
 def _new_args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("repo")
-    sub.add_argument("ref")
+    sub.add_argument("repo", help="configured repo name")
+    sub.add_argument("ref", help="git ref or commit to check out on both placements")
 
 
 def _remove_args(sub: argparse.ArgumentParser) -> None:
-    sub.add_argument("repo")
-    sub.add_argument("sha")
+    sub.add_argument("repo", help="configured repo name")
+    sub.add_argument("sha", help="commit SHA prefix identifying the twin")
     sub.add_argument("--local", action="store_true", help=argparse.SUPPRESS)
 
 
@@ -197,5 +197,7 @@ def cmd_twin_remove(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     return remove_twin(m, p, args.repo, args.sha, local_only=args.local)
 
 
-cli.register("twin new", _new_args, cmd_twin_new)
-cli.register("twin remove", _remove_args, cmd_twin_remove)
+cli.register("twin new", _new_args, cmd_twin_new,
+             help="Create paired detached worktrees at the same ref on both placements.")
+cli.register("twin remove", _remove_args, cmd_twin_remove,
+             help="Remove paired twin worktrees on both placements.")
