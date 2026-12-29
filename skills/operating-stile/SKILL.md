@@ -93,7 +93,7 @@ agents. A refusal names what would satisfy it; exit 7 means the process survived
 
 ## Other operational commands
 
-- Queue: `stile queue status|show|step|pause|resume` (WSL; `docs/queue.md`, D-Q1).
+- Queue: `stile queue status|show|step|pause|resume` (`stile queue --help` for all subcommands; WSL; `docs/queue.md`, D-Q1).
 - Watching & usage: `stile view` (live full-screen agent tree, WSL) and `stile usage` (rate-limit readings from transcripts).
 - Metrics & CPU: `stile metrics status|query '<promql>'` and `stile cpu report [--since 24h] [--write]` (`docs/metrics.md`).
 - Maintenance: `stile scratch` (ended session scratch folders due/kept, WSL), `stile worktree sweep|trim` (dry run by default; see `cleaning-up-worktrees`), and `stile claude update` (daily Claude update and prune, WSL).

@@ -201,9 +201,7 @@ class HelpTest(unittest.TestCase):
     def test_top_level_help_lists_public_and_hides_internal(self):
         text = cli.build_parser().format_help()
         self.assertNotIn("bridge-serve", text)
-        self.assertNotIn("hook", text.splitlines())
-        for line in text.splitlines():
-            self.assertFalse(line.strip().startswith("hook "), f"hidden group listed: {line!r}")
+        self.assertNotRegex(text, r"(?m)^\s+hook(\s|$)")
         for name in cli.COMMANDS:
             if name in self.HIDDEN:
                 continue
@@ -211,6 +209,8 @@ class HelpTest(unittest.TestCase):
             self.assertRegex(text, rf"(?m)^\s+{top}\s+\S")
 
     def test_group_help_lists_subcommands_and_hides_shim(self):
+        groups = {name.split()[0] for name in cli.COMMANDS if " " in name} - {"hook"}
+        self.assertEqual(groups, set(cli.GROUP_HELP))
         parser = cli.build_parser()
         sub_action = next(a for a in parser._actions if hasattr(a, "choices") and isinstance(a.choices, dict))
         for group, desc in cli.GROUP_HELP.items():
@@ -221,7 +221,7 @@ class HelpTest(unittest.TestCase):
                 if parts[0] != group:
                     continue
                 if name in self.HIDDEN:
-                    self.assertNotRegex(gtext, rf"(?m)^\s+{parts[1]}\s+")
+                    self.assertNotRegex(gtext, rf"(?m)^\s+{parts[1]}(\s|$)")
                 else:
                     self.assertRegex(gtext, rf"(?m)^\s+{parts[1]}\s+\S")
 

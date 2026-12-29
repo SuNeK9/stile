@@ -466,7 +466,8 @@ def cmd_worktree_list(m: Machine, p: Placement, args: argparse.Namespace) -> dic
 def _remove_args(sub: argparse.ArgumentParser) -> None:
     sub.add_argument("path", help="path of the worktree to remove")
     sub.add_argument("--force", action="store_true",
-                     help="override overridable uncommitted-file blockers seen during check")
+                     help="with --rescue, override overridable uncommitted-file blockers seen during check "
+                          "(--force alone overrides none of them)")
     sub.add_argument("--rescue", action="store_true",
                      help="a detached worktree holding commits on no branch, tag or remote: save them under "
                           "refs/stile/rescue/<name>-<sha12> before removing it; the work files too, in a commit "

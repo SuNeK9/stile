@@ -107,8 +107,9 @@ def run_on(m: Machine, p: Placement, target: Placement, cmd: list[str], *, cwd: 
 
 
 def _configure(p: argparse.ArgumentParser) -> None:
-    p.description = ("Run a command on the other placement and return its exit code, stdout and stderr. WSL to Windows goes "
-                     "through WSL interop; no herdr is needed.")
+    p.description = ("Run a command in a priority class (--class) on this placement, or on the other placement "
+                     "(--placement) and return its exit code, stdout and stderr. WSL to Windows goes through WSL "
+                     "interop; no herdr is needed.")
     p.add_argument("--placement", choices=PLACEMENTS, help="where to run the command (or give --class)")
     p.add_argument("--class", dest="klass", choices=runclass.CLASSES,
                    help="run on this placement in a priority class: a systemd user scope under stile-<class>.slice, admitted "
