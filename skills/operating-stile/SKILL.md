@@ -1,6 +1,6 @@
 ---
 name: operating-stile
-description: Use when operating stile as the machine lead of a Windows and WSL machine, for example to add a repo to the machine file, edit machine.toml, update or pin stile, run stile install, stile heal, stile doctor, read a doctor id (D-X, D-R, D-W, D-L, D-U, D-A), `stile run --class` admission waits, reap a stuck process, a stile refusal or machine drift.
+description: Use when operating stile as the machine lead of a Windows and WSL machine, for example to add a repo to the machine file, edit machine.toml, update or pin stile, run stile install, stile heal, stile doctor, read a doctor id (D-X, D-R, D-W, D-L, D-U, D-A, D-M, D-S, D-Q), `stile run --class` admission waits, reap a stuck process, a stile refusal or machine drift.
 allowed-tools: Read Bash Glob Grep Edit
 ---
 
@@ -8,7 +8,10 @@ allowed-tools: Read Bash Glob Grep Edit
 
 stile is the kit for a Windows machine that runs WSL. Agents learn the everyday commands from the generated profile
 (`stile profile`); this skill is for the person or lead who keeps the machine healthy. Terms: `GLOSSARY.md`. Details:
-`README.md` and `docs/`.
+`README.md`, `docs/`, and `stile --help`.
+
+Boundary: stile owns worktrees, admission, heal/doctor, the lead registry, the issue queue, and metrics/usage; your lane
+runner owns panes, messaging, and account/pool switches.
 
 ## Heal first, then doctor
 
@@ -34,7 +37,10 @@ only that id. `unknown` means stile could not look (the other placement did not 
 | `D-R` | One repo on one placement: clone and origin (R2), registrations (R3), the bridge remote (R4), main vs origin (R5), locks (R6), stale twins (R7), branch owned by both sides (R8). |
 | `D-W`, `D-L` | Windows and WSL host checks: Defender, `.wslconfig`, bridge task or service, hooks, disks, units and timers. |
 | `D-U` | The declared units (U1, one result per unit with its owner): present, current, enabled, active, and for a scheduled task its last run result. A nonzero result names the task and the code; the fix is the `stile install` it prints. 267009 (running now) is healthy. Add a unit by dropping a file in `units.d` (README, Units); remove one by deleting its entry. |
-| `D-A` | lost subagents or CPU-burning orphans with no live owner (A1, warn); run `stile agents`. |
+| `D-A` | lost subagents or CPU-burning orphans with no live owner (A1, warn); run `stile agents`. Failed agent notices (A2, warn). |
+| `D-M` | Repo `.stile/manifest.toml` syntax/validity (M1) and declared tool / `gh` availability on PATH (M2). |
+| `D-S` | Priority slices loaded with declared weights (S1), live processes still in `/non-systemd` (S2), pane scopes missing `MemoryMax` (S3). |
+| `D-Q` | Queue dispatcher freshness and last-pass failures when `[queue] repos` is enabled (Q1). |
 
 ## Add a repo to the machine file
 
@@ -83,7 +89,14 @@ agents. A refusal names what would satisfy it; exit 7 means the process survived
 
 ## Surveying agents
 
-`stile agents` (WSL) lists idle sessions, lost subagents, orphaned processes and stale session records; read-only. `--reap-orphans` signals only pure wait-loop orphans whose owning session is dead; everything else is reported for its lead (`stile lead list`; a lead registers its own tab with `stile lead register <repo>[#issue]`). `stile heal` does the safe reap and doctor D-A1 warns on lost subagents. See the README.
+`stile agents` (WSL) lists idle sessions, lost subagents, orphaned processes and stale session records; read-only. `--reap-orphans` signals only pure wait-loop orphans whose owning session is dead; everything else is reported for its lead (`stile lead list`; a lead registers its own tab with `stile lead register <repo>[#issue]`). `stile heal` does the safe reap and doctor D-A1 warns on lost subagents.
+
+## Other operational commands
+
+- Queue: `stile queue status|show|step|pause|resume` (WSL; `docs/queue.md`, D-Q1).
+- Watching & usage: `stile view` (live full-screen agent tree, WSL) and `stile usage` (rate-limit readings from transcripts).
+- Metrics & CPU: `stile metrics status|query '<promql>'` and `stile cpu report [--since 24h] [--write]` (`docs/metrics.md`).
+- Maintenance: `stile scratch` (ended session scratch folders due/kept, WSL), `stile worktree sweep|trim` (dry run by default; see `cleaning-up-worktrees`), and `stile claude update` (daily Claude update and prune, WSL).
 
 ## Common mistakes
 

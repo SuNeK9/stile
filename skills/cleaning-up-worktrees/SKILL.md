@@ -76,6 +76,13 @@ detached HEADs; both are blockers until resolved. A clean, stale, landed worktre
 uncommitted files are not recoverable; everything else is. To bring a removed worktree back, `git worktree add <path>
 <branch>`.
 
+## Automated cleanup
+
+When worktrees have piled up across repos, preview `stile worktree trim [--repo R]` (deletes declared regenerable caches
+from idle worktrees) and `stile worktree sweep [--repo R]` (removes finished, idle worktrees and their landed branches,
+WSL only). Both are dry runs until `--apply`; a six-hourly timer runs them automatically. See `docs/worktree-trim.md`
+and `docs/worktrees.md`.
+
 ## Common mistakes
 
 - Reading `blocked` as a failure. It is the safety working; report it and move on.

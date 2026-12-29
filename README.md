@@ -143,7 +143,9 @@ folder without the marker, a plain file or a symlink, is yours and is skipped wi
 |---|---|
 | `profile` | Render the full machine profile (`--hook`: the short SessionStart text). |
 | `doctor` | Check both placements. |
-| `worktree new\|list\|remove` | Create, list and remove worktrees. |
+| `heal` | Apply lossless repairs for machine drift, stale locks, cache caps and down bridges (`--dry-run`, `--digest`). |
+| `worktree new\|list\|state\|remove\|removals\|trim\|sweep` | Create, list, inspect, safely remove, audit, trim caches and sweep finished idle worktrees. |
+| `clone-configure` | Apply bridge remote and git safety settings to a repo clone. |
 | `fetch-other` | Fetch refs from the other placement's bridge. |
 | `build-env` | Print the build environment. |
 | `twin new\|remove` | Create and remove a twin worktree. |
@@ -153,12 +155,17 @@ folder without the marker, a plain file or a symlink, is yours and is skipped wi
 | `hook session-start\|pre-tool-use` | Agent hook entry points. |
 | `notice set\|clear` | Set or clear the profile notice. |
 | `manifest show\|refresh [repo]` | Print, or re-read from origin/main, a repo's `.stile/manifest.toml` ([ADR 0007](docs/adr/0007-repo-manifest.md)). |
-| `run --placement <p> -- <cmd>` | Run a command on the other placement and return its exit code and output ([docs/run.md](docs/run.md)). |
+| `run --placement <p> -- <cmd>` | Run a command in a priority class (`--class`) or on the other placement ([docs/run.md](docs/run.md), [docs/run-class.md](docs/run-class.md)). |
 | `reap <pid>...` | Kill a process you can prove you own (WSL only). |
 | `usage [--json]` | Latest known Claude rate-limit state per account, read from transcripts (read-only; no API call). |
 | `agents` | Survey Claude Code sessions, subagents and orphaned processes (WSL only; read-only unless `--reap-orphans`). |
 | `lead register\|unregister\|list` | Which tab answers for a repo, an issue, a path or the rest (WSL only; [Registered leads](#registered-leads)). |
+| `queue add\|status\|show\|approve\|retry\|stop\|remove\|step\|pause\|resume` | Queue GitHub issues for headless agent runs and review ([docs/queue.md](docs/queue.md), WSL only). |
 | `view` | Full-screen terminal page of every agent by lead, with transcripts, diffs and summaries (WSL only, read-only). |
+| `metrics status\|query` | Check target health or run an instant PromQL/MetricsQL query against the local metrics store ([docs/metrics.md](docs/metrics.md)). |
+| `cpu report` | Summarize CPU usage and waste from the local metrics store (`--since 24h`, `--write`). |
+| `claude update` | Run the one daily Claude Code update and prune unused versions (WSL only; [docs/claude-updates.md](docs/claude-updates.md)). |
+| `scratch` | List ended Claude session scratch folders due for deletion or kept ([docs/scratch.md](docs/scratch.md), WSL only). |
 
 ### Session profile and the polling refusal
 The SessionStart hook injects a short profile (under 450 words): placement and the other side being off limits, the

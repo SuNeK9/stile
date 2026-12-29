@@ -23,7 +23,7 @@ Pointers for agents working on stile itself. The command reference is in [README
 ## Where things are
 - Terms: [GLOSSARY.md](GLOSSARY.md).
 - Decisions: [docs/adr/](docs/adr/README.md) (read before changing a design).
-- Design notes: [docs/](docs/): worktree-state.md, worktree-removal.md.
+- Design notes: [docs/](docs/) (one file per topic: worktrees, run/classes, metrics, queue, slices, scratch, updates).
 - Example machine file: [examples/machine.example.toml](examples/machine.example.toml).
 - Code: `stile/` (one standard-library package, Python 3.13+, no dependencies).
 
@@ -33,4 +33,5 @@ Pointers for agents working on stile itself. The command reference is in [README
 
 ## Style
 - No compatibility shims or migrations ([ADR 0006](docs/adr/0006-no-compat-shims-or-migrations.md)).
+- Pass `help=` when registering public commands in `stile/cli.py`; omit it for internal entry points.
 - Commit one concern at a time; a sentence saying what is now true.
