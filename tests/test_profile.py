@@ -151,7 +151,7 @@ class ProfileTest(unittest.TestCase):
     def test_capacity_names_only_stile_run_and_no_jobs(self):
         for p in ("windows", "wsl"):
             text = render(p)
-            self.assertIn("`stile run --class <urgent|normal|background> -- <cmd>`", text)
+            self.assertIn("`stile run --class <urgent|normal|gpu|background> -- <cmd>`", text)
             self.assertNotIn("stile admit", text)
             for gone in ("jobs", " lease", "release-blocker", "load \u2264"):
                 self.assertNotIn(gone, text.split("## Capacity")[1].split("## Queue")[0])

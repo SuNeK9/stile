@@ -584,6 +584,11 @@ class SwapAndBurstTest(unittest.TestCase):
         v_urg = admit.decide(r_65, f, DISKS, urgent=True)
         self.assertFalse(v_urg.start)
         self.assertIn("65%", v_urg.reason)
+        # Exact 35% boundary refuses; just under 35% starts
+        r_exact_35 = reading(mem_available_gb=10.0, mem_total_gb=32.0, swap_total_gb=20.0, swap_free_gb=13.0)
+        self.assertFalse(admit.decide(r_exact_35, f, DISKS, urgent=False).start)
+        r_under_35 = reading(mem_available_gb=10.0, mem_total_gb=32.0, swap_total_gb=20.0, swap_free_gb=13.01)
+        self.assertTrue(admit.decide(r_under_35, f, DISKS, urgent=False).start)
         # Just under 35% normal limit starts
         r_34 = reading(mem_available_gb=10.0, mem_total_gb=32.0, swap_total_gb=16.0, swap_free_gb=10.5)
         self.assertTrue(admit.decide(r_34, f, DISKS, urgent=False).start)
@@ -606,6 +611,11 @@ class SwapAndBurstTest(unittest.TestCase):
         self.assertIn("swap", v.reason)
         r_ok = dataclasses.replace(r_bad, swap_free_gb=12.0)
         self.assertTrue(admit.admit_floors(m, "wsl", reading=r_ok).start)
+
+    def test_decision_entry_includes_swap_fields(self):
+        rd = reading(swap_free_gb=10.0, swap_total_gb=16.0)
+        entry = admit.decision_entry("wsl", {"start": True, "reason": "ok", "reading": rd.to_json()}, 123.0, "/w", "stile", "cmd")
+        self.assertEqual((entry["swap_free_gb"], entry["swap_total_gb"]), (10.0, 16.0))
 
 
 if __name__ == "__main__":

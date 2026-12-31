@@ -26,7 +26,7 @@ class ShortProfileTest(unittest.TestCase):
         for p, root in (("windows", "D:\\repos"), ("wsl", "/home/you/work")):
             text = short(p)
             for needle in (f"You are on **{p}**", "off limits", root, "stile worktree new <repo> <branch>",
-                           "stile worktree remove <path>", "`stile run --class <urgent|normal|background> -- <cmd>`",
+                           "stile worktree remove <path>", "`stile run --class <urgent|normal|gpu|background> -- <cmd>`",
                            "`stile heal`", "`stile doctor", "`stile profile`", "`direct` (", "`pr` ("):
                 self.assertIn(needle, text, (p, needle))
 

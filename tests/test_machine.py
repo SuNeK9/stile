@@ -524,6 +524,9 @@ class AgyPruneConfigTest(unittest.TestCase):
 
     def test_validation_errors(self):
         bad(self, lambda r: r["placements"]["wsl"].update(agy_prune={"keep_days": 0.5}), needle="at least 1")
+        bad(self, lambda r: r["placements"]["wsl"].update(agy_prune={"keep_days": float("nan")}), needle="finite")
+        bad(self, lambda r: r["placements"]["wsl"].update(agy_prune={"keep_days": float("inf")}), needle="finite")
+        bad(self, lambda r: r["placements"]["wsl"].update(agy_prune={"keep_days": float("-inf")}), needle="finite")
         bad(self, lambda r: r["placements"]["wsl"].update(agy_prune={"keep_days": "7"}), needle="number")
         bad(self, lambda r: r["placements"]["wsl"].update(agy_prune={"root": "relative/path"}), needle="absolute")
         bad(self, lambda r: r["placements"]["wsl"].update(agy_prune={"report_only": "yes"}), needle="true or false")

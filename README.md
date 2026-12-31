@@ -103,7 +103,7 @@ repository is never deleted. Without the table nothing is deleted. See [docs/scr
 ## Antigravity CLI retention
 
 `[placements.wsl.agy_prune]` (WSL only, optional) makes `stile heal` prune strict-UUID entries under
-`<root>/brain/<uuid>` and `<root>/conversations/<uuid>.pb` quiet past `keep_days` (default `7`, minimum `1`; `root`
+`<root>/brain/<uuid>` and `<root>/conversations/<uuid>{.pb,.db,.db-wal,.db-shm}` quiet past `keep_days` (default `7`, minimum `1`; `root`
 defaults to `~/.gemini/antigravity-cli`). Without the table, `stile heal` deletes nothing. `stile agy prune`
 (`[--keep-days N] [--root PATH] [--apply]`) works even without the table and is a dry run unless `--apply` is given.
 Entries holding a git repository, a `KEEP` file, a mount point, or referenced by a live process are kept (fail closed).

@@ -144,6 +144,16 @@ class QueueTest(Base):
         self.assertTrue(g.ask("another")[0].start)
         self.assertEqual([t.key for t in g.tickets()], ["big"])
 
+    def test_calm_cpu_with_short_memory_still_respects_waiting_cpu_head(self):
+        g = self.waiting_head()
+        g.now += 10
+        g.keep_head_seen()
+        r_short = psi(0.2, 0.3, mem_available_gb=10.0, mem_total_gb=32.0)  # short below 6 + 8 = 14 GB
+        with mock.patch.object(admit, "_pid_alive", g.alive):
+            v, _ = admit.ticketed_decide(r_short, FACTS, DISKS, d=g.d, key="mid", pid=2, now=g.now)
+        self.assertFalse(v.start)
+        self.assertTrue(v.reason.startswith("cpu pressure queue"), v.reason)
+
     def test_the_queue_holds_between_calm_and_the_gate_while_the_head_is_fresh(self):
         g = self.waiting_head()
         g.now += 10

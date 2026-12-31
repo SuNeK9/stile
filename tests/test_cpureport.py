@@ -19,6 +19,13 @@ AGENT = "/user.slice/user-1000.slice/user@1000.service/stile.slice/stile-agents.
 
 
 class PaneOfTest(unittest.TestCase):
+    def test_class_slice_matches_gpu_slice(self):
+        import re
+        for name in ("stile-agents.slice", "stile-urgent.slice", "stile-normal.slice", "stile-gpu.slice", "stile-background.slice"):
+            self.assertIsNotNone(re.search(c.CLASS_SLICE, f"/user.slice/stile.slice/{name}"), name)
+        self.assertIn("gpu", c.q_classes("1h"))
+        self.assertEqual(c.class_of("/user.slice/user-1000.slice/user@1000.service/stile.slice/stile-gpu.slice/stile-gpu-x.scope"), "gpu")
+
     def test_sibling_and_guard_scopes_map_to_the_pane(self):
         for unit in ("pane-w4-p3.scope", "pane-w4-p3-1.scope", "pane-w4-p3-1234.scope"):
             self.assertEqual(c.pane_of("/x/stile-agents.slice/" + unit), "w4:p3", unit)

@@ -35,8 +35,8 @@ $build_lines
 - Finished worktrees are removed automatically within about an hour of merge and idleness; opt a repo out with `auto_remove = false` (docs/worktrees.md).
 @{end}
 ## Capacity
-- Run every heavy build or test as `stile run --class <urgent|normal|background> -- <cmd>` (`--memory-max SIZE` caps its memory); it waits until admitted. Limits here: $admit_line.
-- Work holding up a release: `stile run --class urgent -- <cmd>` (higher pressure limits, never queues behind others; memory and disk floors unchanged). Everything else: `normal`; low-priority batch work: `background`.
+- Run every heavy build or test as `stile run --class <urgent|normal|gpu|background> -- <cmd>` (`--memory-max SIZE` caps its memory); it waits until admitted. Limits here: $admit_line.
+- Work holding up a release: `stile run --class urgent -- <cmd>` (higher pressure limits, never queues behind others; memory and disk floors unchanged). Everything else: `normal`; GPU feeders: `gpu`; low-priority batch work: `background`.
 $disk_lines
 ## Queue work as GitHub Issues
 - File: `gh issue create -R <owner/repo> --title "<title>" --body-file <file>`; see the queue: `gh issue list -R <owner/repo>`. `<owner/repo>` is the repo's GitHub origin (`git -C <clone> remote get-url origin`; for example example-app is example-org/example-app).

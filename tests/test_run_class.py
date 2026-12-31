@@ -178,6 +178,32 @@ class BackgroundSpacingTests(unittest.TestCase):
             self.assertEqual(runclass.background_gate(M, "wsl", floors_fn=no, state_dir=d, clock=lambda: 5000.0), (False, "memory"))
             self.assertFalse(os.path.exists(d + "/background-start"))
 
+    def test_gpu_spacing_message_names_gpu_class(self):
+        floors = lambda m, p: N(start=True, reason="ok")
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(runclass.background_gate(M, "wsl", floors_fn=floors, state_dir=d, clock=lambda: 100.0, klass="gpu"), (True, "ok"))
+            ok, why = runclass.background_gate(M, "wsl", floors_fn=floors, state_dir=d, clock=lambda: 103.0, klass="gpu")
+            self.assertFalse(ok)
+            self.assertIn("another gpu run", why)
+
+    def test_gpu_in_nested_outer_and_run_in_place(self):
+        with tempfile.TemporaryDirectory() as d:
+            cg = os.path.join(d, "cgroup")
+            with open(cg, "w", encoding="utf-8") as f:
+                f.write("0::/user.slice/stile.slice/stile-gpu.slice/stile-gpu-r-w-nopane-k-abc123.scope\n")
+            outer = runclass.nested_outer({runclass.SCOPE_ENV: "gpu:abc123:0"}, d, proc_cgroup=cg, windows=False)
+            self.assertEqual(outer, ("gpu", False))
+            popped = []
+            class FakeProc:
+                def __init__(self, argv, **k):
+                    popped.append(argv)
+                def wait(self):
+                    return 0
+            with mock.patch("sys.stderr") as err:
+                rc = runclass.run_in_place(outer, "normal", ["echo", "ok"], None, cwd=d, environ={}, popen=FakeProc)
+            self.assertEqual((rc, popped), (0, [["echo", "ok"]]))
+            self.assertTrue(any("keeping gpu (not normal)" in str(c) for c in err.write.call_args_list))
+
 
 class TextfileWriterTests(unittest.TestCase):
     def fake_module(self, fn):

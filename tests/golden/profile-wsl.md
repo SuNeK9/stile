@@ -42,8 +42,8 @@ stile 3f2a9c1 · machine.toml 8d41e0b2 · The repo's AGENTS.md decides *what* to
 - File cache above 6 GB is returned to Windows every 60 s; you never need `drop_caches`.
 - Finished worktrees are removed automatically within about an hour of merge and idleness; opt a repo out with `auto_remove = false` (docs/worktrees.md).
 ## Capacity
-- Run every heavy build or test as `stile run --class <urgent|normal|background> -- <cmd>` (`--memory-max SIZE` caps its memory); it waits until admitted. Limits here: reserve 6 GB RAM; admission waits on CPU pressure, memory and disk.
-- Work holding up a release: `stile run --class urgent -- <cmd>` (higher pressure limits, never queues behind others; memory and disk floors unchanged). Everything else: `normal`; low-priority batch work: `background`.
+- Run every heavy build or test as `stile run --class <urgent|normal|gpu|background> -- <cmd>` (`--memory-max SIZE` caps its memory); it waits until admitted. Limits here: reserve 6 GB RAM; admission waits on CPU pressure, memory and disk.
+- Work holding up a release: `stile run --class urgent -- <cmd>` (higher pressure limits, never queues behind others; memory and disk floors unchanged). Everything else: `normal`; GPU feeders: `gpu`; low-priority batch work: `background`.
 - /: block under 15 GB, warn under 40 GB (measured now: 131 GB free)
 - /home/you/work: block under 25 GB, warn under 75 GB (measured now: 431 GB free)
 ## Queue work as GitHub Issues

@@ -50,7 +50,7 @@ PENDING_DETECTORS = ("repeat runs on an unchanged tree (needs a tree hash on the
                      "cold dependency compiles (needs a cache-hit field on the run line)",
                      "re-admit loops (needs admit decisions per caller)")
 
-CLASS_SLICE = "stile-(agents|urgent|normal|background)[.]slice"
+CLASS_SLICE = "stile-(agents|urgent|normal|gpu|background)[.]slice"
 LEAF = ".*[.](scope|service)"
 NOISE = ("stile-metrics-", "stile-digest", "stile-heal")  # stile's own units
 PROTECTED = ("stile-agents", "herdr", "pane-")  # interactive work: never suggested for pull back

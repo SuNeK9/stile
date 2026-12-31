@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import math
 import ntpath
 import os
 import posixpath
@@ -512,6 +513,8 @@ class _Validator:
     def num(self, v, key: str, lo: float | None = None, lo_open: bool = False) -> float:
         if isinstance(v, bool) or not isinstance(v, (int, float)):
             self.fail(key, "must be a number")
+        if not math.isfinite(v):
+            self.fail(key, "must be a finite number")
         if lo is not None and (v <= lo if lo_open else v < lo):
             self.fail(key, f"must be {'greater than' if lo_open else 'at least'} {lo}")
         return float(v)

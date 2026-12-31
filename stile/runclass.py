@@ -211,7 +211,7 @@ def admit_wait(m, p, klass: str, reason: str, *, admit_fn: Callable | None = Non
     last = -WARN_EVERY_S
     while True:
         if klass in ("background", "gpu"):
-            ok, why = background_gate(m, p, floors_fn=floors_fn, state_dir=state_dir, clock=clock)
+            ok, why = background_gate(m, p, floors_fn=floors_fn, state_dir=state_dir, clock=clock, klass=klass)
         else:
             r = (admit_fn or admit.request)(m, p, key=f"pid{holder}", pid=holder, urgent=klass == "urgent", argv0="stile",
                                             cmd=reason)
@@ -230,11 +230,11 @@ def admit_wait(m, p, klass: str, reason: str, *, admit_fn: Callable | None = Non
 
 
 def background_gate(m, p, *, floors_fn: Callable | None = None, state_dir: str | None = None,
-                    clock: Callable[[], float] = time.time) -> tuple[bool, str]:
-    """One background start per BACKGROUND_SPACING_S. Under a small lock: if the last background start is younger than that,
-    wait; else read the floors afresh (MemAvailable now includes what the previous start has allocated) and, when they pass,
-    stamp the start. Several background runs that pass the floors on one reading would otherwise start together and starve
-    memory. Idle CPU weight takes no CPU, so this is the only gate: no load check."""
+                    clock: Callable[[], float] = time.time, klass: str = "background") -> tuple[bool, str]:
+    """One floor-gated (background or gpu) start per BACKGROUND_SPACING_S. Under a small lock: if the last start is younger
+    than that, wait; else read the floors afresh (MemAvailable now includes what the previous start has allocated) and, when
+    they pass, stamp the start. Several runs that pass the floors on one reading would otherwise start together and starve
+    memory. No CPU PSI queue."""
     d = state_dir or admit._admit_dir(p)
     try:
         with admit._flock(d, "background-start.lock", 5.0):
@@ -246,14 +246,14 @@ def background_gate(m, p, *, floors_fn: Callable | None = None, state_dir: str |
                 last = 0.0
             now = clock()
             if 0 <= now - last < BACKGROUND_SPACING_S:
-                return False, f"another background run started {now - last:.0f} s ago; spacing starts {BACKGROUND_SPACING_S:g} s apart"
+                return False, f"another {klass} run started {now - last:.0f} s ago; spacing starts {BACKGROUND_SPACING_S:g} s apart"
             v = (floors_fn or admit.admit_floors)(m, p)
             if v.start:
                 with open(stamp, "w", encoding="utf-8") as f:
                     f.write(repr(now))
             return v.start, v.reason
     except admit.LockBusy:
-        return False, "another background start holds the spacing lock"
+        return False, f"another {klass} start holds the spacing lock"
 
 
 # ---------------------------------------------------------------- the aggregate and the textfile

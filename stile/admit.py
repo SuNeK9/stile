@@ -385,10 +385,11 @@ def ticketed_decide(r: AdmitReading, f: AdmitFacts, disks: tuple[DiskFact, ...],
                 r = dataclasses.replace(r, since_grant_s=now - lg)
             queued = not urgent  # the urgent class never waits behind another ask
             v = decide(r, f, disks, urgent, burst=not urgent)  # urgent skips the grant interval: floors and its own limits only
-            # the queue orders asks only while pressure is not calm and the head is actually waiting (seen lately): under calm
-            # pressure the machine would idle between the head's polls, so everyone is granted what the gate allows
+            # the queue orders asks while pressure is not calm or memory is short, and the head is actually waiting (seen lately):
+            # under calm pressure with plenty of RAM the machine would idle between the head's polls, so everyone passes the gate
+            is_short, _ = _mem_short(r, f)
             if (v.start and head is not None and head.why == ticket.WHY_CPU and queued
-                    and now - head.seen <= HEAD_FRESH_S and not pressure_calm(r)):
+                    and now - head.seen <= HEAD_FRESH_S and not (pressure_calm(r) and not is_short)):
                 v = AdmitVerdict(False, f"cpu pressure queue: an older ask (waiting {now - head.time:.0f} s) for CPU goes first", r)
             if not v.start and v.reason.startswith(WAITING_REASONS) and queued:
                 why = ticket.WHY_CPU if v.reason.startswith("cpu pressure") else (mine.why if mine else "")
@@ -534,8 +535,8 @@ def lacks_psi(p: Placement, r: AdmitReading) -> bool:
 
 
 def admit_floors(m: Machine, p: Placement, *, reading: AdmitReading | None = None) -> AdmitVerdict:
-    """Admission for the background class (idle CPU weight): only the read-only, disk and memory floors. No load ceiling, no
-    grant interval and no queue ticket, because an idle-weight job takes no CPU from anyone."""
+    """Admission for the background and gpu classes: the read-only, disk, memory and swap pressure floors. No CPU PSI
+    queue, no load ceiling, no grant interval and no queue ticket."""
     facts = m.placements[p]
     r = reading or gather(m, p)
     if lacks_psi(p, r):
@@ -553,7 +554,8 @@ def decision_entry(p: Placement, payload: dict, now: float, cwd: str, argv0: str
     return {"time": round(now, 3), "placement": p, "cwd": cwd, "argv0": argv0, "caller_cmd": cmd, "kind": "plain",
             "start": bool(payload.get("start")), "reason": payload.get("reason", ""),
             "load1": r.get("load1"), "load5": r.get("load5"), "load15": r.get("load15"),
-            "cpu_some10": r.get("cpu_some10"), "cpu_some60": r.get("cpu_some60"), "mem_full10": r.get("mem_full10"), "waited_s": payload.get("waited_s"),
+            "cpu_some10": r.get("cpu_some10"), "cpu_some60": r.get("cpu_some60"), "mem_full10": r.get("mem_full10"),
+            "swap_free_gb": r.get("swap_free_gb"), "swap_total_gb": r.get("swap_total_gb"), "waited_s": payload.get("waited_s"),
             "mem_available_gb": r.get("mem_available_gb"), "disks_free_gb": r.get("disks_free_gb")}
 
 

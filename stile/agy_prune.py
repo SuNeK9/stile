@@ -1,8 +1,12 @@
 """Retention cleanup of ended Antigravity CLI brain and conversation data (WSL only).
 
 Targets only strict UUID entries under `<root>/brain/<uuid>` (real directories) and
-`<root>/conversations/<uuid>.pb` (real regular files). Never touches settings, config,
-worktrees, logs, builtins, or symlinks.
+`<root>/conversations/<uuid><ext>` (real regular files for ext in `.pb`, `.db`, `.db-wal`,
+`.db-shm`). Never touches settings, config, worktrees, logs, builtins, or symlinks.
+
+All matching conversation files for a UUID are grouped with `brain/<uuid>` as one atomic
+per-UUID entry: a recent `.db-wal`/`.db-shm`, a live `/proc` reference to any part, or any
+safety refusal keeps the entire UUID.
 
 `stile heal` prunes entries quiet past `keep_days` only when the machine file opts in with
 `[placements.wsl.agy_prune]`. `stile agy prune` works even without that table (defaulting to
@@ -10,13 +14,14 @@ worktrees, logs, builtins, or symlinks.
 
 Every check that cannot answer keeps the UUID (fail closed). A brain directory holding a git
 repository, a `KEEP` file, or a mount point is never deleted. Any live process holding a path
-under `brain/<uuid>` or `conversations/<uuid>.pb`, or naming `<uuid>` on its command line,
-keeps the UUID.
+under `brain/<uuid>` or any matching `conversations/<uuid><ext>` file, or naming `<uuid>` on
+its command line, keeps the UUID.
 """
 from __future__ import annotations
 
 import argparse
 import bisect
+import math
 import os
 import re
 import shutil
@@ -33,6 +38,7 @@ PROC = "/proc"
 MOUNTS = "/proc/self/mounts"
 KEEP = "KEEP"
 DEFAULT_KEEP_DAYS = 7.0
+CONV_EXTS = (".pb", ".db", ".db-wal", ".db-shm")
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
 
@@ -44,13 +50,42 @@ class Unknown(Exception):
 class Entry:
     uuid: str
     brain_path: str | None
-    conv_path: str | None
+    conv_paths: tuple[str, ...]
     quiet_since: float | None  # newest mtime or ctime across all entries; None if it could not be judged
     size: int  # bytes on disk
     kept: str | None  # why it must not be deleted, or None
 
 
-# ---------------------------------------------------------------- filesystem helpers
+# ---------------------------------------------------------------- helpers
+
+def _validate_keep_days(value: float, flag: str = "keep_days") -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 1:
+        raise Usage(f"{flag} must be a finite number >= 1")
+    return float(value)
+
+
+def _validate_root(raw: str, label: str = "--root") -> str:
+    if not raw or not os.path.isabs(raw):
+        raise Usage(f"{label} must be an absolute path: {raw!r}")
+    trimmed = raw.rstrip("/")
+    if not trimmed:
+        raise Usage(f"{label} must not be /")
+    norm = os.path.normpath(raw)
+    if norm != trimmed:
+        raise Usage(f"{label} must be normalized (no '.' or '..' segments): {raw!r}")
+    return norm
+
+
+def _parse_conv_name(name: str) -> tuple[str, str] | None:
+    """Return (uuid, ext) for strict `<uuid><ext>` conversation files, else None."""
+    for ext in CONV_EXTS:
+        if name.endswith(ext):
+            stem = name[:-len(ext)]
+            if _UUID.fullmatch(stem):
+                return stem, ext
+            return None
+    return None
+
 
 def _stat(path: str, follow: bool = False) -> os.stat_result | None:
     """None only when the path does not exist; any other error raises Unknown."""
@@ -86,6 +121,12 @@ def _mb(n: int) -> str:
 
 def _when(t: float) -> str:
     return time.strftime("%Y-%m-%d %H:%MZ", time.gmtime(t))
+
+
+def _conv_ext(path: str) -> str:
+    name = os.path.basename(path)
+    parsed = _parse_conv_name(name)
+    return parsed[1] if parsed else name
 
 
 # ---------------------------------------------------------------- one UUID
@@ -129,6 +170,7 @@ def _walk_brain(top: str, st: os.stat_result, stop_after: float) -> _Walk:
 
 
 def _mounted_under(path: str, mounts: str) -> bool:
+    real = os.path.realpath(path)
     try:
         with open(mounts, "rb") as f:
             lines = f.read().split(b"\n")
@@ -138,7 +180,7 @@ def _mounted_under(path: str, mounts: str) -> bool:
         parts = line.split()
         if len(parts) > 1:
             at = os.fsdecode(re.sub(rb"\\([0-7]{3})", lambda x: bytes([int(x[1], 8)]), parts[1]))
-            if at == path or at.startswith(path + os.sep):
+            if at == real or at.startswith(real + os.sep):
                 return True
     return False
 
@@ -167,12 +209,21 @@ class _Processes:
             return pid, kind
         return None
 
-    def using(self, uuid: str, brain_path: str | None, conv_path: str | None) -> str | None:
+    def using(self, uuid: str, brain_path: str | None, conv_paths: tuple[str, ...]) -> str | None:
         if brain_path and (held := self.snapshot.holders(brain_path)):
             return f"in use: process {held[0].pid} ({held[0].kind})"
-        if conv_path and (fheld := self._file_holder(conv_path)):
-            return f"in use: process {fheld[0]} ({fheld[1]})"
+        for conv_path in conv_paths:
+            if (fheld := self._file_holder(conv_path)):
+                return f"in use: process {fheld[0]} ({fheld[1]}) holding {_conv_ext(conv_path)}"
         return next((f"in use: process {pid} mentions {uuid} on its command line" for pid, line in self.lines if uuid in line), None)
+
+
+@dataclass
+class _Candidate:
+    uuid: str
+    brain_path: str | None
+    conv_paths: tuple[str, ...]
+    error: str | None = None
 
 
 @dataclass
@@ -191,11 +242,17 @@ class _Run:
     def fresh(self) -> "_Run":
         return _Run(self.root, self.now, self.proc, self.mounts)
 
-    def candidates(self) -> list[tuple[str, str | None, str | None]]:
-        """Sorted list of (uuid, brain_path_or_None, conv_path_or_None) for strict UUID real entries."""
+    def candidates(self) -> list[_Candidate]:
+        """Sorted list of atomic per-UUID candidates for strict UUID real entries."""
         brain_dir = os.path.join(self.root, "brain")
         conv_dir = os.path.join(self.root, "conversations")
-        found: dict[str, tuple[str | None, str | None]] = {}
+        uid = os.getuid()
+        brains: dict[str, str] = {}
+        convs: dict[str, list[str]] = {}
+        errors: dict[str, str] = {}
+
+        def record_err(uuid: str, msg: str) -> None:
+            errors.setdefault(uuid, msg)
 
         bst = _stat(brain_dir, follow=False)
         if bst is not None and stat.S_ISDIR(bst.st_mode):
@@ -207,59 +264,133 @@ class _Run:
                     st = os.lstat(path)
                 except FileNotFoundError:
                     continue
-                if stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid():
-                    found[name] = (path, None)
+                except OSError as e:
+                    record_err(name, f"cannot look at {path}: {e.strerror}")
+                    continue
+                if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+                    continue
+                if st.st_uid != uid:
+                    record_err(name, f"{path} is owned by uid {st.st_uid}, not current user")
+                    continue
+                brains[name] = path
 
         cst = _stat(conv_dir, follow=False)
         if cst is not None and stat.S_ISDIR(cst.st_mode):
             for name in _names(conv_dir):
-                if not name.endswith(".pb"):
+                parsed = _parse_conv_name(name)
+                if parsed is None:
                     continue
-                uuid = name[:-3]
-                if not _UUID.fullmatch(uuid):
-                    continue
+                uuid, _ = parsed
                 path = os.path.join(conv_dir, name)
                 try:
                     st = os.lstat(path)
                 except FileNotFoundError:
                     continue
-                if stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid():
-                    prev_brain, _ = found.get(uuid, (None, None))
-                    found[uuid] = (prev_brain, path)
+                except OSError as e:
+                    record_err(uuid, f"cannot look at {path}: {e.strerror}")
+                    continue
+                if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+                    continue
+                if st.st_uid != uid:
+                    record_err(uuid, f"{path} is owned by uid {st.st_uid}, not current user")
+                    continue
+                convs.setdefault(uuid, []).append(path)
 
-        return [(u, found[u][0], found[u][1]) for u in sorted(found)]
+        all_uuids = sorted(set(brains) | set(convs) | set(errors))
+        return [
+            _Candidate(u, brains.get(u), tuple(sorted(convs.get(u, ()))), errors.get(u))
+            for u in all_uuids
+        ]
 
-    def assess(self, uuid: str, brain_path: str | None, conv_path: str | None, keep_days: float) -> Entry | None:
-        """Assess one UUID; return None if gone or modified within `keep_days`."""
+    def fresh_candidate(self, uuid: str) -> _Candidate | None:
+        """O(1) re-discovery of a single UUID's brain dir and conversation files (catches newly appeared .db-wal/.db-shm)."""
+        uid = os.getuid()
+        brain_path: str | None = None
+        conv_paths: list[str] = []
+        error: str | None = None
+
+        bpath = os.path.join(self.root, "brain", uuid)
+        try:
+            bst = os.lstat(bpath)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            error = f"cannot look at {bpath}: {e.strerror}"
+        else:
+            if not stat.S_ISLNK(bst.st_mode) and stat.S_ISDIR(bst.st_mode):
+                if bst.st_uid != uid:
+                    error = f"{bpath} is owned by uid {bst.st_uid}, not current user"
+                else:
+                    brain_path = bpath
+
+        for ext in CONV_EXTS:
+            cpath = os.path.join(self.root, "conversations", uuid + ext)
+            try:
+                cst = os.lstat(cpath)
+            except FileNotFoundError:
+                continue
+            except OSError as e:
+                error = error or f"cannot look at {cpath}: {e.strerror}"
+                continue
+            if not stat.S_ISLNK(cst.st_mode) and stat.S_ISREG(cst.st_mode):
+                if cst.st_uid != uid:
+                    error = error or f"{cpath} is owned by uid {cst.st_uid}, not current user"
+                else:
+                    conv_paths.append(cpath)
+
+        if brain_path is None and not conv_paths and error is None:
+            return None
+        return _Candidate(uuid, brain_path, tuple(sorted(conv_paths)), error)
+
+    def assess(self, cand: _Candidate, keep_days: float) -> Entry | None:
+        """Assess one UUID atomically; return None if gone or modified within `keep_days`."""
+        uuid = cand.uuid
+        if cand.error:
+            return Entry(uuid, cand.brain_path, cand.conv_paths, None, 0, _text(cand.error))
+
         stop = self.now - keep_days * 86400
         newest = 0.0
         size = 0
         walk: _Walk | None = None
+        live_convs: list[str] = []
+        brain_path = cand.brain_path
+        uid = os.getuid()
         seen_any = False
 
-        if conv_path is not None:
+        for conv_path in cand.conv_paths:
             try:
                 cst = os.lstat(conv_path)
             except FileNotFoundError:
-                conv_path = None
-            else:
-                if not stat.S_ISREG(cst.st_mode) or cst.st_uid != os.getuid():
-                    conv_path = None
-                else:
-                    seen_any = True
-                    newest = max(newest, cst.st_mtime, cst.st_ctime)
-                    size += _file_size(cst)
-                    if newest > stop:
-                        return None
+                continue
+            except OSError as e:
+                return Entry(uuid, brain_path, cand.conv_paths, None, size,
+                             _text(f"cannot look at {conv_path}: {e.strerror}"))
+            if not stat.S_ISREG(cst.st_mode):
+                continue
+            if cst.st_uid != uid:
+                return Entry(uuid, brain_path, cand.conv_paths, None, size,
+                             _text(f"{conv_path} is owned by uid {cst.st_uid}, not current user"))
+            seen_any = True
+            live_convs.append(conv_path)
+            newest = max(newest, cst.st_mtime, cst.st_ctime)
+            size += _file_size(cst)
+            if newest > stop:
+                return None
 
         if brain_path is not None:
             try:
                 bst = os.lstat(brain_path)
             except FileNotFoundError:
                 brain_path = None
+            except OSError as e:
+                return Entry(uuid, brain_path, tuple(live_convs), None, size,
+                             _text(f"cannot look at {brain_path}: {e.strerror}"))
             else:
-                if not stat.S_ISDIR(bst.st_mode) or bst.st_uid != os.getuid():
+                if not stat.S_ISDIR(bst.st_mode):
                     brain_path = None
+                elif bst.st_uid != uid:
+                    return Entry(uuid, brain_path, tuple(live_convs), None, size,
+                                 _text(f"{brain_path} is owned by uid {bst.st_uid}, not current user"))
                 else:
                     seen_any = True
                     walk = _walk_brain(brain_path, bst, stop)
@@ -271,10 +402,11 @@ class _Run:
         if not seen_any:
             return None
 
-        reason = self._refusal(uuid, brain_path, conv_path, walk)
-        return Entry(uuid, brain_path, conv_path, newest, size, None if reason is None else _text(reason))
+        conv_paths = tuple(live_convs)
+        reason = self._refusal(uuid, brain_path, conv_paths, walk)
+        return Entry(uuid, brain_path, conv_paths, newest, size, None if reason is None else _text(reason))
 
-    def _refusal(self, uuid: str, brain_path: str | None, conv_path: str | None, walk: _Walk | None) -> str | None:
+    def _refusal(self, uuid: str, brain_path: str | None, conv_paths: tuple[str, ...], walk: _Walk | None) -> str | None:
         try:
             if walk is not None:
                 if walk.error:
@@ -285,7 +417,7 @@ class _Run:
                     return "has a KEEP file"
                 if walk.mounted or _mounted_under(brain_path, self.mounts):  # type: ignore[arg-type]
                     return "a filesystem is mounted on or under it"
-            return self.procs().using(uuid, brain_path, conv_path)
+            return self.procs().using(uuid, brain_path, conv_paths)
         except Unknown as e:
             return str(e)
 
@@ -297,9 +429,19 @@ def _resolve_config(m: Machine, p: Placement, *, home: str | None = None,
     facts = m.placements[p].agy_prune
     if facts is None and root is None and keep_days is None:
         return None
-    eff_home = home if home is not None else os.environ.get("HOME", "")
-    eff_root = root if root is not None else (facts.root if facts else os.path.join(eff_home, ".gemini", "antigravity-cli"))
-    eff_days = float(keep_days) if keep_days is not None else (facts.keep_days if facts else DEFAULT_KEEP_DAYS)
+    if root is not None:
+        eff_root = _validate_root(root, "--root")
+    elif facts is not None:
+        eff_root = _validate_root(facts.root, "placements.wsl.agy_prune.root")
+    else:
+        eff_home = home if home is not None else os.environ.get("HOME", "")
+        if not eff_home or not os.path.isabs(eff_home):
+            raise Usage("HOME must be an absolute path when --root and placements.wsl.agy_prune.root are unset")
+        eff_root = _validate_root(os.path.join(eff_home, ".gemini", "antigravity-cli"), "default root")
+    eff_days = _validate_keep_days(
+        keep_days if keep_days is not None else (facts.keep_days if facts else DEFAULT_KEEP_DAYS),
+        "--keep-days" if keep_days is not None else "keep_days",
+    )
     eff_report = facts.report_only if facts is not None else False
     return eff_root, eff_days, eff_report
 
@@ -316,32 +458,53 @@ def survey(m: Machine, p: Placement, *, now: float | None = None, home: str | No
     try:
         cands = run.candidates()
     except Unknown as e:
-        return [Entry("*", None, None, None, 0, _text(str(e)))]
+        return [Entry("*", None, (), None, 0, _text(str(e)))]
     out: list[Entry] = []
-    for uuid, brain_path, conv_path in cands:
+    for cand in cands:
         try:
-            if (entry := run.assess(uuid, brain_path, conv_path, eff_days)) is not None:
+            if (entry := run.assess(cand, eff_days)) is not None:
                 out.append(entry)
         except OSError as e:
-            out.append(Entry(uuid, brain_path, conv_path, None, 0, _text(f"cannot be judged: {e}")))
+            out.append(Entry(cand.uuid, cand.brain_path, cand.conv_paths, None, 0, _text(f"cannot be judged: {e}")))
     return out
 
 
 # ---------------------------------------------------------------- deletion
 
 def _delete_brain(path: str) -> None:
-    def retry(fn, failed, exc):  # chmod directories only, never through a symlink
-        for d in (os.path.dirname(failed), failed):
-            if stat.S_ISDIR(os.lstat(d).st_mode):
-                os.chmod(d, 0o700)
+    top = os.path.realpath(path)
+
+    def retry(fn, failed, exc):
+        # Refuse anything other than unlink/rmdir before touching permissions, and never chmod
+        # outside brain/<uuid> (in particular never chmod <root>/brain or follow a swapped symlink).
         if fn not in (os.unlink, os.rmdir):
             raise exc
+        for d in (os.path.dirname(failed), failed):
+            try:
+                st = os.lstat(d)
+            except OSError:
+                continue
+            if not stat.S_ISDIR(st.st_mode):
+                continue
+            real_d = os.path.realpath(d)
+            if real_d == top or real_d.startswith(top + os.sep):
+                os.chmod(d, 0o700)
         fn(failed)
+
     shutil.rmtree(path, onexc=retry)
 
 
 def _delete_conv(path: str) -> None:
     os.unlink(path)
+
+
+def _entry_label(entry: Entry) -> str:
+    parts = []
+    if entry.brain_path:
+        parts.append("brain")
+    for cp in entry.conv_paths:
+        parts.append(_conv_ext(cp))
+    return ",".join(parts)
 
 
 def sweep(m: Machine, p: Placement, *, dry: bool, now: float | None = None, home: str | None = None,
@@ -369,45 +532,51 @@ def sweep(m: Machine, p: Placement, *, dry: bool, now: float | None = None, home
         say("failed", f"cannot list {eff_root}: {e}")
         return out
 
-    for uuid, brain_path, conv_path in cands:
+    for cand in cands:
         try:
-            entry = run.assess(uuid, brain_path, conv_path, eff_days)
+            entry = run.assess(cand, eff_days)
             if entry is None or entry.kept:
                 continue
             only_name = dry or eff_report_only
             if not only_name:
-                entry = run.fresh().assess(uuid, brain_path, conv_path, eff_days)
+                fresh_run = run.fresh()
+                fresh_cand = fresh_run.fresh_candidate(cand.uuid)
+                if fresh_cand is None:
+                    continue
+                entry = fresh_run.assess(fresh_cand, eff_days)
                 if entry is None or entry.kept:
                     continue
             age_d = (run.now - entry.quiet_since) / 86400 if entry.quiet_since is not None else 0.0
-            parts = []
-            if entry.brain_path:
-                parts.append("brain")
-            if entry.conv_path:
-                parts.append("conv")
-            what = f"{entry.uuid} [{','.join(parts)}] ({_mb(entry.size)}, quiet {age_d:.1f} d)"
+            what = f"{entry.uuid} [{_entry_label(entry)}] ({_mb(entry.size)}, quiet {age_d:.1f} d)"
             if only_name:
                 say("would", f"would delete {what}" + (" (report-only)" if eff_report_only else ""))
                 continue
+
+            deleted_parts: list[str] = []
+            failed_parts: list[str] = []
+            targets: list[tuple[str, str, Callable[[str], None]]] = []
             if entry.brain_path:
+                targets.append(("brain", entry.brain_path, delete or _delete_brain))
+            for cp in entry.conv_paths:
+                targets.append((_conv_ext(cp), cp, delete or _delete_conv))
+
+            for label, path, fn in targets:
                 try:
-                    if delete is not None:
-                        delete(entry.brain_path)
-                    else:
-                        _delete_brain(entry.brain_path)
+                    fn(path)
                 except FileNotFoundError:
-                    pass
-            if entry.conv_path:
-                try:
-                    if delete is not None:
-                        delete(entry.conv_path)
-                    else:
-                        _delete_conv(entry.conv_path)
-                except FileNotFoundError:
-                    pass
-            say("fixed", f"deleted {what}")
+                    continue
+                except Exception as e:  # noqa: BLE001 - report partial failure clearly
+                    failed_parts.append(f"{label} ({type(e).__name__}: {e})")
+                else:
+                    deleted_parts.append(label)
+
+            if failed_parts:
+                done = f" (deleted {', '.join(deleted_parts)})" if deleted_parts else ""
+                say("failed", f"{entry.uuid} incomplete delete{done}; failed: {'; '.join(failed_parts)}")
+            elif deleted_parts:
+                say("fixed", f"deleted {what}")
         except Exception as e:  # noqa: BLE001 - foreign files; one UUID error must not abort the sweep
-            say("failed", f"{uuid} was not deleted, or not all of it: {type(e).__name__}: {e}")
+            say("failed", f"{cand.uuid} was not deleted, or not all of it: {type(e).__name__}: {e}")
     return out
 
 
@@ -426,7 +595,7 @@ def _entry_row(e: Entry) -> dict:
     return {
         "uuid": e.uuid,
         "brain_path": e.brain_path,
-        "conv_path": e.conv_path,
+        "conv_paths": list(e.conv_paths),
         "quiet_since": e.quiet_since,
         "bytes": e.size,
         "kept": e.kept,
@@ -456,12 +625,22 @@ def cmd_agy_prune(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     if (why := confine.confined(p, lane_env=m.lanes.env)):
         return {"placement": p, "confined": why, "entries": [], "actions": [],
                 "text": f"stile agy prune does not run here ({why}): {confine.HINT}."}
-    if args.keep_days is not None and args.keep_days < 1:
-        raise Usage("--keep-days must be at least 1")
+    if args.keep_days is not None:
+        _validate_keep_days(args.keep_days, "--keep-days")
     facts = m.placements[p].agy_prune
     home = os.environ.get("HOME", "")
-    eff_root = args.root or (facts.root if facts else os.path.join(home, ".gemini", "antigravity-cli"))
-    eff_keep_days = args.keep_days if args.keep_days is not None else (facts.keep_days if facts else DEFAULT_KEEP_DAYS)
+    if args.root is not None:
+        eff_root = _validate_root(args.root, "--root")
+    elif facts is not None:
+        eff_root = _validate_root(facts.root, "placements.wsl.agy_prune.root")
+    else:
+        if not home or not os.path.isabs(home):
+            raise Usage("HOME must be an absolute path when --root and placements.wsl.agy_prune.root are unset")
+        eff_root = _validate_root(os.path.join(home, ".gemini", "antigravity-cli"), "default root")
+    eff_keep_days = _validate_keep_days(
+        args.keep_days if args.keep_days is not None else (facts.keep_days if facts else DEFAULT_KEEP_DAYS),
+        "--keep-days" if args.keep_days is not None else "keep_days",
+    )
     dry = not args.apply
     now = time.time()
     entries = survey(m, p, now=now, home=home, root=eff_root, keep_days=eff_keep_days)
@@ -469,6 +648,15 @@ def cmd_agy_prune(m: Machine, p: Placement, args: argparse.Namespace) -> dict:
     kept = [e for e in entries if e.kept]
     reclaimable = sum(e.size for e in due)
     actions = sweep(m, p, dry=dry, now=now, home=home, root=eff_root, keep_days=eff_keep_days, report_only=False)
+    if not dry:
+        rec = [{"repo": "*", "kind": "agy-prune", "status": st, "detail": d}
+               for st, d in actions if st != "would"]
+        if rec:
+            from . import heal
+            try:
+                heal.record(p, rec, now)
+            except OSError:
+                pass
     deleted = sum(1 for st, _ in actions if st == "fixed")
     failed = sum(1 for st, _ in actions if st == "failed")
     text = "\n".join(_render_lines(entries, actions, eff_root, eff_keep_days, dry))

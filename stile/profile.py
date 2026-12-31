@@ -351,7 +351,7 @@ def render_short(m: Machine, p: Placement, *, notice: Notice | None, guard: Guar
         "`stile worktree remove <path>`, `stile worktree list <repo>`.",
     ]
     if source == "compact":
-        lines.append("- Heavy builds and tests: `stile run --class <urgent|normal|background> -- <cmd>`. "
+        lines.append("- Heavy builds and tests: `stile run --class <urgent|normal|gpu|background> -- <cmd>`. "
                      "Landing rules per repo: `stile profile`. " + _NEVER + " "
                      "Trouble: `stile heal`, then `stile doctor`.")
         return "\n".join(lines) + "\n"
@@ -380,7 +380,7 @@ def render_short(m: Machine, p: Placement, *, notice: Notice | None, guard: Guar
         lines.append("- * has its own landing rule: see its note or `stile profile`.")
     lines += [
         "## Rules",
-        "- Heavy builds and tests: `stile run --class <urgent|normal|background> -- <cmd>`; it waits until admitted. "
+        "- Heavy builds and tests: `stile run --class <urgent|normal|gpu|background> -- <cmd>`; it waits until admitted. "
         "Build env: `stile build-env --shell`.",
         "- " + _NEVER,
         "- Other placement's branches appear as `" + other(p) + "/<branch>`: read them, never commit to them.",
