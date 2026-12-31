@@ -115,7 +115,7 @@ class AdmitWaitTests(unittest.TestCase):
 
     def test_a_missing_pressure_signal_is_an_error_not_a_wait(self):
         from stile.errors import Refused
-        for klass in ("normal", "background"):
+        for klass in ("normal", "gpu", "background"):
             with self.assertRaises(Refused) as cm:
                 runclass.admit_wait(M, "wsl", klass, "w", admit_fn=lambda m, p, **kw: {"start": False, "reason": runclass.admit.NO_PSI},
                                     floors_fn=lambda m, p: N(start=False, reason=runclass.admit.NO_PSI), sleep=lambda s: self.fail("waited"),
@@ -139,6 +139,16 @@ class AdmitWaitTests(unittest.TestCase):
         calls = []
         v = N(start=True, reason="ok")
         runclass.admit_wait(M, "wsl", "background", "w", admit_fn=boom, floors_fn=lambda m, p: (calls.append(1), v)[1])
+        self.assertEqual(calls, [1])
+
+    def test_gpu_checks_floors_and_spacing_without_cpu_queue(self):
+        def boom(*a, **k):
+            raise AssertionError("gpu must not take the queued CPU gate")
+        calls = []
+        v = N(start=True, reason="ok")
+        with tempfile.TemporaryDirectory() as d:
+            runclass.admit_wait(M, "wsl", "gpu", "w", admit_fn=boom, floors_fn=lambda m, p: (calls.append(1), v)[1],
+                                state_dir=d)
         self.assertEqual(calls, [1])
 
     def test_floors_ignore_pressure_and_grant_interval_but_not_memory_or_disk(self):
@@ -768,6 +778,13 @@ class RunClassedTests(unittest.TestCase):
         self.assertNotIn("--unscoped", argv)
         self.assertEqual(waits[0][2], "background")
 
+    def test_gpu_class_uses_stile_gpu_slice(self):
+        code, info, popped, _, waits = self.run_it("gpu", 0, label="infer")
+        self.assertEqual(code, 0)
+        self.assertEqual(popped[0][0][:4], ["systemd-run", "--user", "--scope", "--slice=stile-gpu.slice"])
+        self.assertTrue(info["unit"].startswith("stile-gpu-") and info["unit"].endswith("-w1_p2-infer-abc123.scope"))
+        self.assertEqual(waits[0][2], "gpu")
+
     @unittest.skipUnless(POSIX, "sends a real signal to this process")
     def test_a_signal_during_the_spawn_is_forwarded_once_the_child_exists(self):
         old = signal.getsignal(signal.SIGTERM)
@@ -1082,7 +1099,7 @@ class WindowsPathTests(unittest.TestCase):
 
     def test_priority_per_class_and_exit_code_passes_through(self):
         for klass, flag, name in (("urgent", 0x8000, "above-normal"), ("normal", 0x4000, "below-normal"),
-                                  ("background", 0x40, "idle")):
+                                  ("gpu", 0x4000, "below-normal"), ("background", 0x40, "idle")):
             code, info, popped, released, waits, _, _ = self.run_win(klass, 6)
             self.assertEqual(code, 6)
             self.assertEqual(popped[0][0], ["tool", "arg"])

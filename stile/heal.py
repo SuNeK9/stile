@@ -17,7 +17,7 @@ import subprocess
 import time
 from collections.abc import Callable
 
-from . import cache_cap, cli, clones, confine, gitx, manifest, placement, promfiles, scratch, spawn, worktree_state, worktrees
+from . import agy_prune, cache_cap, cli, clones, confine, gitx, manifest, placement, promfiles, scratch, spawn, worktree_state, worktrees
 from .errors import Refused, StileError
 from .machine import PLACEMENTS, Machine, Placement, RepoFacts
 from .paths import paths_for
@@ -789,6 +789,29 @@ def heal_scratch(m: Machine, p: Placement, dry: bool, **kw) -> list[dict]:
     return acts
 
 
+def heal_agy_prune(m: Machine, p: Placement, dry: bool, **kw) -> list[dict]:
+    """Prune old ended Antigravity CLI brain/conversation data (stile/agy_prune.py; opt-in via [placements.wsl.agy_prune])."""
+    if p != "wsl" or m.placements[p].agy_prune is None:
+        return []
+    acts: list[dict] = []
+
+    def report(status: str, detail: str) -> None:
+        a = _act("*", "agy-prune", status, detail)
+        acts.append(a)
+        if not dry and status != "would":  # written now: a pass that is cut short keeps the line of what it deleted
+            try:
+                record(p, [a], time.time())
+                a["recorded"] = True
+            except OSError:
+                pass  # cmd_heal records it with the rest
+
+    try:
+        agy_prune.sweep(m, p, dry=dry, report=report, **kw)
+    except Exception as e:  # noqa: BLE001 - it reads foreign files; it must never stop the rest of heal
+        acts.append(_act("*", "agy-prune", "failed", f"{type(e).__name__}: {e}"))
+    return acts
+
+
 def heal(m: Machine, p: Placement, *, dry: bool, only: set[str] | None = None) -> list[dict]:
     acts: list[dict] = heal_work_disk(m, p, dry)
     if any(a["status"] == "failed" for a in acts):
@@ -805,6 +828,7 @@ def heal(m: Machine, p: Placement, *, dry: bool, only: set[str] | None = None) -
         acts += heal_agents(m, p, dry)
         acts += heal_caches(m, p, dry)
         acts += heal_scratch(m, p, dry)
+        acts += heal_agy_prune(m, p, dry)
         if not dry:  # a waiting ask whose asker is gone must not stay in the waiting gauge
             promfiles.sweep_admit(paths_for(p, os.environ).state)
     for repo in m.repos:

@@ -1,7 +1,7 @@
 # stile run --class (issue 102, ADR 0012)
 
 ```
-stile run --class urgent|normal|background [--name LABEL] [--json] -- <command> [args...]
+stile run --class urgent|normal|gpu|background [--name LABEL] [--json] -- <command> [args...]
 ```
 
 Runs the command here, in a transient systemd user scope under `stile-<class>.slice` (weights only, no CPU caps), after
@@ -53,9 +53,10 @@ Unit name: `stile-<class>-<repo>-<worktree>-<pane>-<kind>-<6 hex>.scope`. Each c
 
 | Class | Admission |
 |---|---|
-| normal | The queued pressure, memory and disk gate (README "Admission"), ticketed by the run's own pid. Waits (polls every 5 s, says why every 60 s) while it refuses. |
-| urgent | The same gate with the urgent pressure limits, and it never queues behind waiting asks. Memory and disk floors stay. This is how release work gets through. |
-| background | Only the read-only, memory and disk floors (`admit.admit_floors`): no load ceiling, grant interval or queue ticket, because the idle class takes no CPU from anyone. Starts are spaced: under a small lock, one background start per 10 s (`BACKGROUND_SPACING_S`), and the floors are read afresh after the wait, so MemAvailable already includes what the previous start allocated. Without it, several runs passing the floors on one reading would start together. |
+| normal | The queued pressure, memory, swap and disk gate (README "Admission"), ticketed by the run's own pid. Waits (polls every 5 s, says why every 60 s) while it refuses. While memory is short (`< reserve + 25% of RAM`), the grant interval applies even when CPU is calm, and swap used >= 35% refuses. |
+| urgent | The same gate with the urgent pressure limits (and swap limit 65% while memory is short), and it never queues behind waiting asks. Memory and disk floors stay. This is how release work gets through. |
+| gpu | GPU feeders (`stile-gpu.slice`, `CPUWeight=50`, below normal builds and above idle background). Admitted through the same memory, swap and disk floors and 10 s start spacing as background, with no CPU PSI queue, so feeders start when RAM, swap and disk are healthy without waiting behind CPU builds. Left out of `admit.cgroup_roots()` so its CPU waits do not gate normal builds. |
+| background | Only the read-only, memory, swap and disk floors (`admit.admit_floors`): no load ceiling, grant interval or queue ticket, because the idle class takes no CPU from anyone. Starts are spaced: under a small lock, one background start per 10 s (`BACKGROUND_SPACING_S`), and the floors are read afresh after the wait, so MemAvailable already includes what the previous start allocated. Without it, several runs passing the floors on one reading would start together. |
 
 `stile-background.slice` also carries `MemoryHigh=75%` (of physical RAM, about 23 GiB on this 31 GiB machine). It is a throttle:
 past it the kernel reclaims and slows the slice's allocators, it never kills and caps no CPU. It leaves the last quarter for
@@ -98,7 +99,7 @@ children). The class does not apply.
 There is no CPU gate and no queue on Windows: admission is the memory and disk floors plus the grant interval (waiting runs poll; the first to find the interval open starts), and the class sets the priority.
 
 No cgroups, so no slices and no systemd. After admission `stile run --class C -- cmd` starts the command directly in the
-caller's console at a process priority per class: urgent ABOVE_NORMAL, normal BELOW_NORMAL, background IDLE. The command
+caller's console at a process priority per class: urgent ABOVE_NORMAL, normal and gpu BELOW_NORMAL, background IDLE. The command
 joins a Job Object (kernel32 through ctypes) that reports its CPU time, peak memory and bytes read and written when it
 ends, and the same exit record and `stile_run_*` metrics are written as on Linux. The environment, `--cwd` and the exit code
 pass through. If the job cannot be made or assigned the command still runs, with no figures and the record counted unscoped.

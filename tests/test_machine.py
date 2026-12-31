@@ -505,5 +505,31 @@ class FactsTest(unittest.TestCase):
         self.assertIn("\"merge\": \"wsl\"", text)
 
 
+class AgyPruneConfigTest(unittest.TestCase):
+    def test_defaults_and_overrides(self):
+        from stile.machine import AgyPruneFacts
+        self.assertIsNone(machine_from_raw(min_raw()).placements["wsl"].agy_prune)
+        raw = min_raw()
+        raw["placements"]["wsl"]["agy_prune"] = {}
+        self.assertEqual(
+            machine_from_raw(raw).placements["wsl"].agy_prune,
+            AgyPruneFacts(root="/home/you/.gemini/antigravity-cli", keep_days=7.0, report_only=False),
+        )
+        raw = min_raw()
+        raw["placements"]["wsl"]["agy_prune"] = {"root": "~/custom-agy", "keep_days": 14, "report_only": True}
+        self.assertEqual(
+            machine_from_raw(raw).placements["wsl"].agy_prune,
+            AgyPruneFacts(root="/home/you/custom-agy", keep_days=14.0, report_only=True),
+        )
+
+    def test_validation_errors(self):
+        bad(self, lambda r: r["placements"]["wsl"].update(agy_prune={"keep_days": 0.5}), needle="at least 1")
+        bad(self, lambda r: r["placements"]["wsl"].update(agy_prune={"keep_days": "7"}), needle="number")
+        bad(self, lambda r: r["placements"]["wsl"].update(agy_prune={"root": "relative/path"}), needle="absolute")
+        bad(self, lambda r: r["placements"]["wsl"].update(agy_prune={"report_only": "yes"}), needle="true or false")
+        bad(self, lambda r: r["placements"]["wsl"].update(agy_prune={"bogus": 1}), needle="unknown key")
+        bad(self, lambda r: r["placements"]["windows"].update(agy_prune={}), needle="unknown key")
+
+
 if __name__ == "__main__":
     unittest.main()

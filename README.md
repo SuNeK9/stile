@@ -100,6 +100,14 @@ and doctor D-L12 warns when the unit is down.
 they have been quiet for 48 hours; `stile scratch` lists what is due and what is kept, and why. A folder holding a git
 repository is never deleted. Without the table nothing is deleted. See [docs/scratch.md](docs/scratch.md).
 
+## Antigravity CLI retention
+
+`[placements.wsl.agy_prune]` (WSL only, optional) makes `stile heal` prune strict-UUID entries under
+`<root>/brain/<uuid>` and `<root>/conversations/<uuid>.pb` quiet past `keep_days` (default `7`, minimum `1`; `root`
+defaults to `~/.gemini/antigravity-cli`). Without the table, `stile heal` deletes nothing. `stile agy prune`
+(`[--keep-days N] [--root PATH] [--apply]`) works even without the table and is a dry run unless `--apply` is given.
+Entries holding a git repository, a `KEEP` file, a mount point, or referenced by a live process are kept (fail closed).
+
 ## Low disks
 
 stile frees nothing because a disk is low: doctor D-W9 and D-L9 warn below a `[disks]` entry's `warn_gb` and fail below
@@ -166,6 +174,7 @@ folder without the marker, a plain file or a symlink, is yours and is skipped wi
 | `cpu report` | Summarize CPU usage and waste from the local metrics store (`--since 24h`, `--write`). |
 | `claude update` | Run the one daily Claude Code update and prune unused versions (WSL only; [docs/claude-updates.md](docs/claude-updates.md)). |
 | `scratch` | List ended Claude session scratch folders due for deletion or kept ([docs/scratch.md](docs/scratch.md), WSL only). |
+| `agy prune` | List or prune old ended Antigravity CLI brain/conversation data (dry run unless `--apply`, WSL only). |
 
 ### Session profile and the polling refusal
 The SessionStart hook injects a short profile (under 450 words): placement and the other side being off limits, the
@@ -199,7 +208,7 @@ account to refresh it. JSON keys per account: `account`, `config_dir`, `found`, 
 
 ### Agent slices and `stile agents adopt`
 
-`stile install --user` writes `stile-agents.slice`, `stile-urgent.slice`, `stile-normal.slice` and `stile-background.slice`
+`stile install --user` writes `stile-agents.slice`, `stile-urgent.slice`, `stile-normal.slice`, `stile-gpu.slice` and `stile-background.slice`
 (weights only, no CPU quota) and `stile agents adopt [--dry-run | --apply] [--herdr-pid P]` moves a live herdr server and
 its panes into them. Each pane scope is limited to 12G of memory (D-S3). Doctor D-S1 checks the slices, D-S2 warns while herdr or a pane is still in `/non-systemd`. Design,
 risks and the exact commands: [docs/agent-slices.md](docs/agent-slices.md); decision: ADR 0012.
@@ -440,7 +449,7 @@ only in GitHub Actions; it refuses everywhere else.
 
 ## Admission
 
-`stile run --class urgent|normal|background -- <cmd>` is the only way to get admitted; nothing else asks and there is no job
+`stile run --class urgent|normal|gpu|background -- <cmd>` is the only way to get admitted; nothing else asks and there is no job
 count or reservation. A run waits (polling every 5 s, saying why every 60 s) until the class is admitted, then starts the command
 in its slice (docs/run-class.md). The answer comes from the class, CPU pressure (PSI), the memory floor and the disk floors.
 

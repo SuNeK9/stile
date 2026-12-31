@@ -15,6 +15,7 @@ what `stile agents adopt` does.
 | `stile-agents.slice` | 1000 | 6G | herdr and every pane (interactive) |
 | `stile-urgent.slice` | 1000 | | work that must not wait |
 | `stile-normal.slice` | 100 | | the default class |
+| `stile-gpu.slice` | 50 | | GPU feeders (below normal builds, above idle background) |
 | `stile-background.slice` | idle | | trim, scans, loops |
 
 No CPU quota anywhere. `stile-background.slice` also has `MemoryHigh=75%` of RAM: a reclaim throttle, not a kill and not a CPU cap (see run-class.md). `CPUWeight=idle` is set on the slice: on a scope under a weight-100 slice it competes as an equal.

@@ -136,6 +136,20 @@ class GatherTest(unittest.TestCase):
         self.assertTrue(admit.root_readonly("/dev/sda / ext4 ro,relatime 0 0\nproc /proc proc rw 0 0\n"))
         self.assertFalse(admit.root_readonly("/dev/sda / ext4 rw,relatime 0 0\n/dev/x /data ext4 ro 0 0\n"))
 
+    def test_parse_swapinfo_and_gather(self):
+        self.assertEqual(
+            admit.parse_swapinfo("MemTotal: 8388608 kB\nSwapTotal: 16777216 kB\nSwapFree: 10485760 kB\n"),
+            (10.0, 16.0),
+        )
+        self.assertIsNone(admit.parse_swapinfo("MemTotal: 8388608 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"))
+        self.assertIsNone(admit.parse_swapinfo("MemTotal: 8388608 kB\n"))
+        self.assertIsNone(admit.parse_swapinfo("SwapTotal: 4194304 kB\n"))
+        m = machine_from_raw(min_raw())
+        r = admit.gather(m, "wsl", readers=self.readers(swapinfo=lambda: (6.0, 16.0)))
+        self.assertEqual((r.swap_free_gb, r.swap_total_gb), (6.0, 16.0))
+        r_win = admit.gather(m, "windows", readers=self.readers(loadavg=lambda: None))
+        self.assertEqual((r_win.swap_free_gb, r_win.swap_total_gb), (None, None))
+
 
 class NoPsiAndUrgentTest(unittest.TestCase):
     def setUp(self):
@@ -534,6 +548,64 @@ class RefusalNamesTest(unittest.TestCase):
 
     def test_many_busy_build_tools_no_longer_refuse(self):
         self.assertTrue(self.verdict(cpu_some10=5.0, cpu_some60=5.0).start)
+
+
+class SwapAndBurstTest(unittest.TestCase):
+    def test_calm_cpu_with_short_memory_keeps_grant_interval(self):
+        # mem_total=32, reserve=6 => short_below = 6 + 0.25*32 = 14.0
+        f = AdmitFacts(reserve_mem_gb=6.0, load_per_core=2.5, grant_interval_s=15.0)
+        calm_plenty = reading(cpu_some10=2.0, cpu_some60=2.0, mem_available_gb=20.0, mem_total_gb=32.0, since_grant_s=2.0)
+        self.assertEqual(admit.grant_wait(calm_plenty, f), 0.0)
+        self.assertTrue(admit.decide(calm_plenty, f, DISKS).start)
+        calm_short = reading(cpu_some10=2.0, cpu_some60=2.0, mem_available_gb=12.0, mem_total_gb=32.0, since_grant_s=2.0)
+        self.assertEqual(admit.grant_wait(calm_short, f), 15.0)
+        v = admit.decide(calm_short, f, DISKS)
+        self.assertFalse(v.start)
+        self.assertIn("admitted 2 s ago", v.reason)
+        # After interval elapses, calm_short starts.
+        self.assertTrue(admit.decide(dataclasses.replace(calm_short, since_grant_s=15.0), f, DISKS).start)
+
+    def test_swap_guard_normal_and_urgent_when_memory_is_short(self):
+        # mem_total=32, reserve=6 => short_below=14.0
+        f = AdmitFacts(reserve_mem_gb=6.0, load_per_core=2.5, grant_interval_s=15.0)
+        # 6/16 = 37.5% >= 35% normal limit, < 65% urgent limit
+        r_37 = reading(mem_available_gb=10.0, mem_total_gb=32.0, swap_total_gb=16.0, swap_free_gb=10.0)
+        v_norm = admit.decide(r_37, f, DISKS, urgent=False)
+        self.assertFalse(v_norm.start)
+        self.assertIn("6.0/16.0 GB", v_norm.reason)
+        self.assertIn("38%", v_norm.reason)
+        self.assertIn("35%", v_norm.reason)
+        self.assertIn("10.0 GB RAM free", v_norm.reason)
+        self.assertIn("14.0 GB", v_norm.reason)
+        self.assertEqual(admit.promfiles.reason_class(v_norm.reason, False), "memory")
+        self.assertTrue(admit.decide(r_37, f, DISKS, urgent=True).start)
+        # 10.4/16 = 65% >= 65% urgent limit
+        r_65 = reading(mem_available_gb=10.0, mem_total_gb=32.0, swap_total_gb=16.0, swap_free_gb=5.6)
+        v_urg = admit.decide(r_65, f, DISKS, urgent=True)
+        self.assertFalse(v_urg.start)
+        self.assertIn("65%", v_urg.reason)
+        # Just under 35% normal limit starts
+        r_34 = reading(mem_available_gb=10.0, mem_total_gb=32.0, swap_total_gb=16.0, swap_free_gb=10.5)
+        self.assertTrue(admit.decide(r_34, f, DISKS, urgent=False).start)
+
+    def test_swap_guard_ignores_high_swap_when_ram_plenty_or_swap_absent(self):
+        f = AdmitFacts(reserve_mem_gb=6.0, load_per_core=2.5, grant_interval_s=15.0)
+        # RAM plenty (20 >= 14): high swap does NOT refuse
+        r_plenty = reading(mem_available_gb=20.0, mem_total_gb=32.0, swap_total_gb=16.0, swap_free_gb=1.0)
+        self.assertTrue(admit.decide(r_plenty, f, DISKS).start)
+        # No swap configured or unknown
+        self.assertTrue(admit.decide(reading(mem_available_gb=10.0, mem_total_gb=32.0, swap_total_gb=0.0, swap_free_gb=0.0), f, DISKS).start)
+        self.assertTrue(admit.decide(reading(mem_available_gb=10.0, mem_total_gb=32.0, swap_total_gb=None, swap_free_gb=None), f, DISKS).start)
+
+    def test_admit_floors_enforces_swap_guard(self):
+        m = machine_from_raw(min_raw())
+        r_bad = reading(cpu_some10=5.0, cpu_some60=5.0, mem_available_gb=10.0, mem_total_gb=32.0,
+                        swap_total_gb=16.0, swap_free_gb=8.0)
+        v = admit.admit_floors(m, "wsl", reading=r_bad)
+        self.assertFalse(v.start)
+        self.assertIn("swap", v.reason)
+        r_ok = dataclasses.replace(r_bad, swap_free_gb=12.0)
+        self.assertTrue(admit.admit_floors(m, "wsl", reading=r_ok).start)
 
 
 if __name__ == "__main__":

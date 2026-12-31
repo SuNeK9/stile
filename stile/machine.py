@@ -162,6 +162,14 @@ class ScratchFacts(_Json):
 
 
 @dataclass(frozen=True, slots=True)
+class AgyPruneFacts(_Json):
+    """Retention cleanup of ended Antigravity CLI brain/conversation folders (WSL only)."""
+    root: str
+    keep_days: float = 7.0
+    report_only: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class PlacementFacts(_Json):
     name: Placement
     repos_root: str
@@ -188,6 +196,7 @@ class PlacementFacts(_Json):
     networking: Literal["mirrored"] | None = None
     reclaim: ReclaimFacts | None = None
     scratch: ScratchFacts | None = None  # wsl only; absent = `stile heal` deletes no scratch folder
+    agy_prune: AgyPruneFacts | None = None  # wsl only; absent = `stile heal` deletes no Antigravity CLI brain/conversation data
     metrics: MetricsFacts = MetricsFacts()  # wsl only; the stack is on unless the machine file opts out
     pane_memory_max: int | None = PANE_MEMORY_MAX  # wsl only: MemoryMax of every agent pane scope; None ("off") = no limit
 
@@ -439,7 +448,7 @@ _REQUIRED = object()
 _W_KEYS = {"repos_root", "python", "git", "gh", "bridge_port",
            "defender_exclusions", "machine_source", "disks", "build", "admit"}
 _L_KEYS = {"distro", "user", "repos_root", "python", "git", "gh", "bridge_port",
-           "vhdx", "disk_gb", "work_vhdx", "work_gb", "work_fstype", "work_mount", "work_label", "networking", "audit_script", "shared_dirs", "disks", "build", "admit", "reclaim", "scratch", "metrics", "pane_memory_max"}
+           "vhdx", "disk_gb", "work_vhdx", "work_gb", "work_fstype", "work_mount", "work_label", "networking", "audit_script", "shared_dirs", "disks", "build", "admit", "reclaim", "scratch", "agy_prune", "metrics", "pane_memory_max"}
 _MATCH_KEYS = {"argv", "argv_any", "flags_any", "cwd_under", "git_head_is_main", "dest_on_other_fs",
                "repo_on_other_fs", "branch_is_other", "target_is_worktree", "regex", "reads", "flags_none"}
 _FS_PREDICATES = ("dest_on_other_fs", "repo_on_other_fs")
@@ -896,6 +905,7 @@ class _Validator:
             work_vhdx=work_vhdx, work_gb=work_gb, work_fstype=work_fstype, work_mount=work_mount,
             work_label=work_label,
             scratch=self.get(t, "scratch", k, self.scratch, None),
+            agy_prune=self.get(t, "agy_prune", k, lambda v, key: self.agy_prune(v, key, user), None),
             networking=self.get(t, "networking", k, networking, "mirrored"), reclaim=reclaim,
             metrics=(self.metrics(t["metrics"], k, {self.get(t, "bridge_port", k, self.port, 9419): "bridge_port",
                                                     build.sccache_port: "build.sccache_port"})
@@ -913,6 +923,14 @@ class _Validator:
         if listed > deleted:
             self.fail(f"{key}.list_after_hours", "must not be above delete_after_hours: a folder is listed before it goes")
         return ScratchFacts(listed, deleted, self.get(t, "report_only", key, self.bool_, d.report_only))
+
+    def agy_prune(self, v, key: str, user: str) -> AgyPruneFacts:
+        t = self.table(v, key, {"root", "keep_days", "report_only"})
+        d = AgyPruneFacts(root=f"/home/{user}/.gemini/antigravity-cli")
+        root = self.get(t, "root", key, lambda x, kk: self.posix_abs(x, kk, user), d.root)
+        keep_days = self.get(t, "keep_days", key, lambda x, kk: self.num(x, kk, 1), d.keep_days)
+        report_only = self.get(t, "report_only", key, self.bool_, d.report_only)
+        return AgyPruneFacts(root=root, keep_days=keep_days, report_only=report_only)
 
     def pane_memory(self, v, key: str) -> int | None:
         if v == "off":

@@ -766,3 +766,47 @@ class HealUnitsTest(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.paths.home, ".config/systemd/user", self.TIMER)))
         (a,) = self.own(self.heal_units()[1])
         self.assertEqual(a["status"], "fixed")
+
+
+class HealAgyPruneTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.m = machine_digested()
+        log = os.path.join(self.tmp.name, "heal.jsonl")
+        self.log = log
+        p = mock.patch("stile.heal._log", lambda pl: log)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_opt_in_only_and_windows_skipped(self):
+        with mock.patch("stile.heal.agy_prune.sweep") as sw:
+            self.assertEqual(heal.heal_agy_prune(self.m, "wsl", False), [])
+            self.assertEqual(heal.heal_agy_prune(self.m, "windows", False), [])
+            sw.assert_not_called()
+
+    def test_runs_sweep_and_records_deletions_immediately(self):
+        from stile.machine import AgyPruneFacts
+        wsl = dataclasses.replace(self.m.placements["wsl"], agy_prune=AgyPruneFacts(root=self.tmp.name, keep_days=7.0))
+        m = dataclasses.replace(self.m, placements={**self.m.placements, "wsl": wsl})
+
+        def fake_sweep(m_, p_, *, dry, report, **kw):
+            report("fixed", "deleted 11111111-1111-1111-1111-111111111111 [brain,conv] (1.0 MB, quiet 10.0 d)")
+            return [("fixed", "deleted ...")]
+
+        with mock.patch("stile.heal.agy_prune.sweep", side_effect=fake_sweep):
+            acts = heal.heal_agy_prune(m, "wsl", False)
+        self.assertEqual(len(acts), 1)
+        self.assertEqual((acts[0]["kind"], acts[0]["status"], acts[0].get("recorded")), ("agy-prune", "fixed", True))
+        with open(self.log, encoding="utf-8") as f:
+            row = json.loads(f.readline())
+        self.assertEqual(row["actions"][0]["kind"], "agy-prune")
+
+    def test_error_in_sweep_becomes_failed_action(self):
+        from stile.machine import AgyPruneFacts
+        wsl = dataclasses.replace(self.m.placements["wsl"], agy_prune=AgyPruneFacts(root=self.tmp.name, keep_days=7.0))
+        m = dataclasses.replace(self.m, placements={**self.m.placements, "wsl": wsl})
+        with mock.patch("stile.heal.agy_prune.sweep", side_effect=RuntimeError("boom")):
+            acts = heal.heal_agy_prune(m, "wsl", False)
+        self.assertEqual([(a["kind"], a["status"]) for a in acts], [("agy-prune", "failed")])
+        self.assertIn("boom", acts[0]["detail"])

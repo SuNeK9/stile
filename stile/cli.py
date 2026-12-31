@@ -19,7 +19,7 @@ from .machine import PLACEMENTS, Machine, Placement, load
 from .placement import detect, other_placement_argv
 
 # Command modules register on import; later tasks append theirs here.
-COMMAND_MODULES = ("clones", "fetch", "worktrees", "removal_log", "twin", "land", "buildenv", "notice", "profile", "doctor", "guard.hook", "install", "heal", "reap", "agents", "usage", "run", "manifest", "metrics", "cpureport", "claudeupdate", "trim", "sweep", "scratch", "view", "leads", "queue_cmd")
+COMMAND_MODULES = ("clones", "fetch", "worktrees", "removal_log", "twin", "land", "buildenv", "notice", "profile", "doctor", "guard.hook", "install", "heal", "reap", "agents", "usage", "run", "manifest", "metrics", "cpureport", "claudeupdate", "trim", "sweep", "scratch", "agy_prune", "view", "leads", "queue_cmd")
 
 Handler = Callable[[Machine, Placement, argparse.Namespace], dict]
 
@@ -30,6 +30,7 @@ _HELP: dict[str, str] = {}
 _DESCRIPTION: dict[str, str] = {}
 
 GROUP_HELP: dict[str, str] = {
+    "agy": "Manage Antigravity CLI state and retention on this placement.",
     "claude": "Manage Claude Code updates on this placement.",
     "cpu": "Report where CPU time went from the local metrics store.",
     "guard": "Inspect and manage guardrail rules and events.",

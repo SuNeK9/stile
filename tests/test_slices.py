@@ -10,6 +10,8 @@ GOLDEN = {
                           "[Slice]\nCPUWeight=1000\nMemoryLow=6G\n",
     "stile-urgent.slice": "# managed by stile (ADR 0012)\n[Unit]\nDescription=stile urgent class\n\n[Slice]\nCPUWeight=1000\n",
     "stile-normal.slice": "# managed by stile (ADR 0012)\n[Unit]\nDescription=stile normal class\n\n[Slice]\nCPUWeight=100\n",
+    "stile-gpu.slice": "# managed by stile (ADR 0012)\n[Unit]\nDescription=stile gpu class (GPU feeders: below normal builds, above idle background)\n\n"
+                       "[Slice]\nCPUWeight=50\n",
     "stile-background.slice": "# managed by stile (ADR 0012)\n[Unit]\nDescription=stile background class (idle weight, set on the slice)\n\n"
                               "[Slice]\nCPUWeight=idle\nMemoryHigh=75%\n",
 }

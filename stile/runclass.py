@@ -1,4 +1,4 @@
-"""`stile run --class urgent|normal|background`: run a command in a transient user scope under a priority slice (ADR 0012).
+"""`stile run --class urgent|normal|gpu|background`: run a command in a transient user scope under a priority slice (ADR 0012).
 
 Two processes. The caller (`run_classed`) admits the run and starts
 `systemd-run --user --scope --slice=stile-<class>.slice --unit=<name> --collect -- python -m stile.runclass ...`.
@@ -25,7 +25,7 @@ from collections.abc import Callable, Mapping
 from . import admit, spawn
 from .errors import Refused, Usage
 
-CLASSES = ("urgent", "normal", "background")
+CLASSES = ("urgent", "normal", "gpu", "background")
 POLL_S = 5.0
 WARN_EVERY_S = 60.0
 MAX_KEYS = 200  # aggregate keys (class, repo, kind) kept; when full, the least recently used key is dropped
@@ -204,12 +204,13 @@ def admit_wait(m, p, klass: str, reason: str, *, admit_fn: Callable | None = Non
                warn: Callable[[str], None] | None = None, now: Callable[[], float] = time.monotonic,
                state_dir: str | None = None, clock: Callable[[], float] = time.time) -> str:
     """Block until the class is admitted; return the admit reason. normal: the queued pressure, memory and disk gate, ticketed by
-    this process's pid. urgent: the same with the urgent pressure limits. background: only the memory and disk floors."""
+    this process's pid. urgent: the same with the urgent pressure limits. gpu and background: the memory, swap and disk floors
+    with start spacing (no CPU PSI queue)."""
     holder = os.getpid()
     warn = warn or (lambda s: print(s, file=sys.stderr))
     last = -WARN_EVERY_S
     while True:
-        if klass == "background":
+        if klass in ("background", "gpu"):
             ok, why = background_gate(m, p, floors_fn=floors_fn, state_dir=state_dir, clock=clock)
         else:
             r = (admit_fn or admit.request)(m, p, key=f"pid{holder}", pid=holder, urgent=klass == "urgent", argv0="stile",
@@ -624,12 +625,12 @@ def scope_main(argv: list[str], *, popen=subprocess.Popen, cgroup: Callable[[], 
 
 # ---------------------------------------------------------------- the caller
 
-# Windows process priority per class (CreateProcess flags): urgent above normal, normal below normal, background idle.
+# Windows process priority per class (CreateProcess flags): urgent above normal, normal/gpu below normal, background idle.
 CREATE_SUSPENDED = 0x00000004
 MEMORY_HIT_FRACTION = 0.9
 INTERRUPT_GRACE_S = 5.0  # after Ctrl-C: how long the command gets to stop before it is terminated
-WIN_PRIORITY = {"urgent": 0x00008000, "normal": 0x00004000, "background": 0x00000040}
-WIN_PRIORITY_NAME = {"urgent": "above-normal", "normal": "below-normal", "background": "idle"}
+WIN_PRIORITY = {"urgent": 0x00008000, "normal": 0x00004000, "gpu": 0x00004000, "background": 0x00000040}
+WIN_PRIORITY_NAME = {"urgent": "above-normal", "normal": "below-normal", "gpu": "below-normal", "background": "idle"}
 
 
 def run_windows(klass: str, repo: str, kind: str, cmd: list[str], *, state_dir: str, textfile_dir: str, cwd: str | None,

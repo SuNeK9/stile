@@ -198,7 +198,7 @@ class DryRunTest(TmpCase):
             "home/.codex/config.toml",
             "home/.config/systemd/user/stile-agents.slice", "home/.config/systemd/user/stile-urgent.slice",
             "home/.config/systemd/user/stile-agents-adopt.service", "home/.config/systemd/user/stile-agents-adopt.timer",
-        "home/.config/systemd/user/stile-normal.slice", "home/.config/systemd/user/stile-background.slice",
+        "home/.config/systemd/user/stile-normal.slice", "home/.config/systemd/user/stile-gpu.slice", "home/.config/systemd/user/stile-background.slice",
     "home/.config/systemd/user/stile-claude-update.service", "home/.config/systemd/user/stile-claude-update.timer",
     "home/.config/systemd/user/stile-worktree-cleanup.service", "home/.config/systemd/user/stile-worktree-cleanup.timer",
             "home/.local/state/stile/units.json"} | skill_files())

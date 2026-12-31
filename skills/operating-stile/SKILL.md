@@ -76,10 +76,11 @@ installed sha.
 
 ## Admission and priority classes
 
-Run every heavy build or test as `stile run --class urgent|normal|background -- <cmd>`; it waits until admitted (CPU pressure,
-memory floor, disk floors) and then runs the command in the class's slice (docs/run-class.md). There is no `stile admit`, no job
+Run every heavy build or test as `stile run --class urgent|normal|gpu|background -- <cmd>`; it waits until admitted (CPU pressure,
+memory/swap floor, disk floors) and then runs the command in the class's slice (docs/run-class.md). There is no `stile admit`, no job
 count and nothing to release. Release work uses `--class urgent`: higher pressure limits and no queueing behind waiting asks;
-memory and disk floors do not change. D-X11 fails on WSL when `/proc/pressure` is unreadable, because admission then has no CPU signal.
+memory and disk floors do not change. GPU feeders use `--class gpu` (`CPUWeight=50`, floor/spacing gated without a CPU PSI queue).
+D-X11 fails on WSL when `/proc/pressure` is unreadable, because admission then has no CPU signal.
 
 ## Reaping a stuck process
 
@@ -96,7 +97,7 @@ agents. A refusal names what would satisfy it; exit 7 means the process survived
 - Queue: `stile queue status|show|step|pause|resume` (`stile queue --help` for all subcommands; WSL; `docs/queue.md`, D-Q1).
 - Watching & usage: `stile view` (live full-screen agent tree, WSL) and `stile usage` (rate-limit readings from transcripts).
 - Metrics & CPU: `stile metrics status|query '<promql>'` and `stile cpu report [--since 24h] [--write]` (`docs/metrics.md`).
-- Maintenance: `stile scratch` (ended session scratch folders due/kept, WSL), `stile worktree sweep|trim` (dry run by default; see `cleaning-up-worktrees`), and `stile claude update` (daily Claude update and prune, WSL).
+- Maintenance: `stile scratch` (ended session scratch folders due/kept, WSL), `stile agy prune` (Antigravity CLI brain/conversation retention, dry run unless `--apply`, WSL), `stile worktree sweep|trim` (dry run by default; see `cleaning-up-worktrees`), and `stile claude update` (daily Claude update and prune, WSL).
 
 ## Common mistakes
 

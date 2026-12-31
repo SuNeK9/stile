@@ -84,6 +84,13 @@ list_after_hours = 24
 delete_after_hours = 48
 report_only = true   # list what would be deleted, delete nothing
 
+# Optional, WSL only: `stile heal` prunes ended Antigravity CLI brain/conversation data (strict UUIDs only) quiet past
+# keep_days. Without this table heal deletes nothing; `stile agy prune` works either way (dry run unless --apply).
+# [placements.wsl.agy_prune]
+# root = "~/.gemini/antigravity-cli"
+# keep_days = 7
+# report_only = false
+
 [placements.wsl.reclaim]
 floor_mb = 6144
 min_excess_mb = 256

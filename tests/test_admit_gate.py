@@ -306,6 +306,15 @@ class GrantIntervalTest(Base):
     def test_a_calm_machine_has_no_grant_interval(self):
         self.assertTrue(self.second(14.9, 19.9, 0.5).start)
 
+    def test_calm_cpu_keeps_grant_interval_when_memory_is_short(self):
+        d = tempfile.mkdtemp(dir=self.tmp)
+        r = psi(5.0, 5.0, mem_available_gb=10.0, mem_total_gb=32.0)  # short below 6 + 8 = 14 GB
+        self.assertTrue(admit.ticketed_decide(r, self.F, DISKS, d=d, key="a", pid=1, now=1000.0)[0].start)
+        admit.settle_grant(d, "a", 1000.0)
+        v = admit.ticketed_decide(r, self.F, DISKS, d=d, key="b", pid=2, now=1000.0 + 5.0)[0]
+        self.assertFalse(v.start)
+        self.assertIn("admitted 5 s ago", v.reason)
+
     def test_avg60_alone_above_calm_keeps_the_interval(self):
         self.assertFalse(self.second(5.0, 20.0, 1.0).start)
 
@@ -336,6 +345,7 @@ class CgroupPressureTest(Base):
         self.assertEqual(admit.read_cgroup_cpu_pressure(paths[:4]), (30.0, 9.0))
         with mock.patch.object(admit, "cgroup_roots", return_value=paths[:4]):
             self.assertNotIn("background", " ".join(admit.cgroup_roots()))
+        self.assertNotIn("stile-gpu.slice", " ".join(admit.cgroup_roots(1000, root)))
 
     def test_stile_observability_units_are_recognised_as_idle_children(self):  # pure string: runs everywhere
         self.assertFalse(admit.idle_app_child("run-p1.scope"))

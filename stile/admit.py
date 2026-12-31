@@ -33,6 +33,8 @@ class AdmitReading:
     cpu_some10: float | None = None  # CPU pressure (PSI "some" avg10 / avg60) and memory "full" avg10, in percent; the gate's
     cpu_some60: float | None = None  # signals (Linux). None where /proc/pressure is absent (Windows): then only memory, disk and the grant interval gate.
     mem_full10: float | None = None
+    swap_free_gb: float | None = None  # swap from /proc/meminfo when SwapTotal > 0 (Linux); None when no swap or unknown
+    swap_total_gb: float | None = None
 
     def to_json(self) -> dict:
         return asdict(self)
@@ -53,16 +55,31 @@ class AdmitReaders:
     mounts: Callable[[], bool]  # is the filesystem the build writes to (the working directory) read-only (L only)
     loadavgs: Callable[[], tuple[float, float, float] | None] | None = None  # (1, 5, 15 min); None where there is no load average
     pressure: Callable[[], tuple[float, float, float] | None] | None = None  # (cpu some avg10, cpu some avg60, memory full avg10) in percent
+    swapinfo: Callable[[], tuple[float, float] | None] | None = None  # (swap free GB, swap total GB) when SwapTotal > 0, else None
 
 
-def parse_meminfo(text: str) -> tuple[float, float]:
+def _parse_meminfo_kb(text: str) -> dict[str, int]:
     values: dict[str, int] = {}
     for line in text.splitlines():
         key, _, rest = line.partition(":")
         parts = rest.split()
         if parts and parts[0].isdigit():
             values[key] = int(parts[0])
+    return values
+
+
+def parse_meminfo(text: str) -> tuple[float, float]:
+    values = _parse_meminfo_kb(text)
     return values["MemAvailable"] / 1024 ** 2, values["MemTotal"] / 1024 ** 2
+
+
+def parse_swapinfo(text: str) -> tuple[float, float] | None:
+    """(swap_free_gb, swap_total_gb) from /proc/meminfo when SwapTotal > 0, else None."""
+    values = _parse_meminfo_kb(text)
+    total = values.get("SwapTotal", 0)
+    if total <= 0 or "SwapFree" not in values:
+        return None
+    return values["SwapFree"] / 1024 ** 2, total / 1024 ** 2
 
 
 def root_readonly(text: str) -> bool:
@@ -156,7 +173,9 @@ def app_slice_children(app: str) -> list[str]:
 
 def cgroup_roots(uid: int | None = None, base: str | None = None) -> list[str]:
     """Where the user manager's stile slices live: the groups a new job competes with (agents, urgent, normal and what
-    runs outside systemd). Background (idle weight) is left out on purpose: it soaks spare CPU and yields to anyone."""
+    runs outside systemd). Background (idle weight) and gpu (weight 50, GPU feeders) are left out on purpose: background
+    soaks spare CPU and yields to anyone; gpu runs below normal builds and above background, so its own CPU waits must
+    not gate normal builds."""
     uid = os.getuid() if uid is None and hasattr(os, "getuid") else (uid or 0)
     base = base or f"/sys/fs/cgroup/user.slice/user-{uid}.slice/user@{uid}.service"
     # app.slice holds the systemd-run chains and gate runs (run-*.scope, *.service) that are normal work, beside services;
@@ -215,7 +234,8 @@ def default_readers(p: Placement) -> AdmitReaders:
     return AdmitReaders(meminfo=lambda: parse_meminfo(_read("/proc/meminfo")), loadavg=_load1,
                         disk_usage=_disk_free,
                         mounts=cwd_readonly, loadavgs=load_averages,
-                        pressure=read_pressure)
+                        pressure=read_pressure,
+                        swapinfo=lambda: parse_swapinfo(_read("/proc/meminfo")))
 
 
 def scan_deferral(m: Machine, p: Placement, *, load1: float | None = None) -> str | None:
@@ -235,10 +255,12 @@ def gather(m: Machine, p: Placement, *, readers: AdmitReaders | None = None) -> 
     avail, total = readers.meminfo()
     avgs = readers.loadavgs() if readers.loadavgs else None
     psi = readers.pressure() if readers.pressure else None
+    swap = readers.swapinfo() if readers.swapinfo else None
     return AdmitReading(
         mem_available_gb=avail, mem_total_gb=total, load1=readers.loadavg(), cores=os.cpu_count() or 1,
         load5=avgs[1] if avgs else None, load15=avgs[2] if avgs else None,
         cpu_some10=psi[0] if psi else None, cpu_some60=psi[1] if psi else None, mem_full10=psi[2] if psi else None,
+        swap_free_gb=swap[0] if swap else None, swap_total_gb=swap[1] if swap else None,
         disks_free_gb={d.name: readers.disk_usage(d.path) for d in m.placements[p].disks},
         readonly_root=readers.mounts() if p == "wsl" else False)
 
@@ -252,9 +274,16 @@ def gather(m: Machine, p: Placement, *, readers: AdmitReaders | None = None) -> 
 PSI_NORMAL = {"cpu10": 40.0, "cpu60": 50.0, "mem10": 10.0}
 MEM_SHORT_SHARE = 0.25  # memory counts as short below the reserve plus this share of total RAM
 PSI_URGENT = {"cpu10": 80.0, "cpu60": 90.0, "mem10": 25.0}
+SWAP_USED_NORMAL = 0.35  # refuse normal (and floor-gated) runs when swap used reaches 35% while memory is short
+SWAP_USED_URGENT = 0.65  # urgent waits only when swap used reaches 65% while memory is short
 
 
 PSI_CALM = (15.0, 20.0)  # cpu some avg10 / avg60 below both: far under the gate, so a new grant cannot push it over before avg10 shows it
+
+
+def _mem_short(r: AdmitReading, f: AdmitFacts) -> tuple[bool, float]:
+    short_below = f.reserve_mem_gb + MEM_SHORT_SHARE * r.mem_total_gb
+    return (r.mem_total_gb > 0 and r.mem_available_gb < short_below), short_below
 
 
 def pressure_calm(r: AdmitReading) -> bool:
@@ -264,11 +293,15 @@ def pressure_calm(r: AdmitReading) -> bool:
 
 
 def grant_wait(r: AdmitReading, f: AdmitFacts) -> float:
-    """How long after a grant the next one waits for pressure to show it (issue 106). With PSI: none while the machine is
-    calm (avg10 < 15 and avg60 < 20), otherwise the configured grant interval. Without PSI always the interval."""
+    """How long after a grant the next one waits for pressure and memory to show it (issue 106). With PSI: none while
+    the machine is calm (avg10 < 15 and avg60 < 20) AND memory is not short, otherwise the configured grant interval.
+    Holding the interval while memory is short keeps bursts from stampeding on one MemAvailable reading. Without PSI
+    always the interval."""
     if r.cpu_some10 is None:
         return f.grant_interval_s
-    if r.cpu_some10 < PSI_CALM[0] and (r.cpu_some60 is None or r.cpu_some60 < PSI_CALM[1]):
+    is_short, _ = _mem_short(r, f)
+    if (not is_short and r.cpu_some10 < PSI_CALM[0]
+            and (r.cpu_some60 is None or r.cpu_some60 < PSI_CALM[1])):
         return 0.0
     return f.grant_interval_s
 
@@ -291,12 +324,21 @@ def decide(r: AdmitReading, f: AdmitFacts, disks: tuple[DiskFact, ...],
             warnings.append(f"disk {d.name} has {free:g} GB free (warn below {d.warn_gb:g} GB)")
     if r.mem_available_gb < f.reserve_mem_gb:
         return no(f"memory {r.mem_available_gb:.1f} GB free < {f.reserve_mem_gb:g} GB reserve")
+    is_short, short_below = _mem_short(r, f)
+    if (is_short and r.swap_total_gb is not None and r.swap_total_gb > 0
+            and r.swap_free_gb is not None):
+        used = max(0.0, r.swap_total_gb - r.swap_free_gb)
+        frac = used / r.swap_total_gb
+        swap_lim = SWAP_USED_URGENT if urgent else SWAP_USED_NORMAL
+        if frac >= swap_lim:
+            return no(f"memory swap {used:.1f}/{r.swap_total_gb:.1f} GB used ({frac * 100:.0f}% >= "
+                      f"{swap_lim * 100:.0f}% limit) with {r.mem_available_gb:.1f} GB RAM free "
+                      f"(short below {short_below:.1f} GB)")
     if r.cpu_some10 is not None:  # the gate: pressure now (avg10) and lately (avg60); load is only logged
         lim = PSI_URGENT if urgent else PSI_NORMAL
         # a stall refuses only while memory is also short: short reclaim stalls (the file-cache trim, a capped service) with
         # plenty available are no reason to hold a build (a 10% stall with 22 of 31 GB free refused every normal ask)
-        short_below = f.reserve_mem_gb + MEM_SHORT_SHARE * r.mem_total_gb
-        if r.mem_full10 is not None and r.mem_full10 >= lim["mem10"] and r.mem_available_gb < short_below:
+        if r.mem_full10 is not None and r.mem_full10 >= lim["mem10"] and is_short:
             return no(f"memory stall {r.mem_full10:g}% (full avg10) >= {lim['mem10']:g}% with {r.mem_available_gb:.1f} GB free "
                       f"(short below {short_below:.1f} GB)")
         if r.cpu_some10 >= lim["cpu10"] or (r.cpu_some60 is not None and r.cpu_some60 >= lim["cpu60"]):

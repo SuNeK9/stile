@@ -1,6 +1,6 @@
 """The priority-class slices (ADR 0012): where agents and builds live inside the systemd user manager.
 
-Four slices, no CPU quotas, only weights (CPUWeight orders siblings and caps nothing):
+Five slices, no CPU quotas, only weights (CPUWeight orders siblings and caps nothing):
 
   stile-agents.slice      herdr and every agent pane: interactive work. CPUWeight 1000, MemoryLow 6G (about a fifth of
                           this machine's 31 GiB). MemoryLow protects only as far as every ancestor also carries a
@@ -9,6 +9,7 @@ Four slices, no CPU quotas, only weights (CPUWeight orders siblings and caps not
                           drop-in (root) on user.slice to bite.
   stile-urgent.slice      work that must not wait. CPUWeight 1000.
   stile-normal.slice      the default class. CPUWeight 100.
+  stile-gpu.slice         GPU feeders: below normal builds, above idle background. CPUWeight 50.
   stile-background.slice  cache trim, scans, loops. CPUWeight=idle. It must be set on the
                           SLICE: idle on a scope whose parent slice has weight 100 still competes as an equal (spike
                           2026-12-14: normal scopes took 98 s of CPU against 2.5 s once the slice was idle).
@@ -46,6 +47,7 @@ SLICES = (
     SliceSpec("stile-agents.slice", "1000", "6G", "stile agents: herdr and every agent pane (interactive)"),
     SliceSpec("stile-urgent.slice", "1000", None, "stile urgent class"),
     SliceSpec("stile-normal.slice", "100", None, "stile normal class"),
+    SliceSpec("stile-gpu.slice", "50", None, "stile gpu class (GPU feeders: below normal builds, above idle background)"),
     SliceSpec("stile-background.slice", "idle", None, "stile background class (idle weight, set on the slice)",
               memory_high="75%"),
 )
